@@ -8,9 +8,15 @@
       name="claude:search"
       content="A playable digital table for the board game Pax Pamir Second Edition, for 2 to 5 players, online by link, on one device or against the computer. A parchment map of six regions sits beside a bazaar market of cards, with rivals along the top and the player's court and hand at the bottom. It looks like a polished strategy game app on blue Persian tile."
     />
+    <meta property="og:title" content="Pax Pamir" />
+    <meta
+      property="og:description"
+      content="You are invited to a table. Open the link to take a seat, in any browser."
+    />
     <link rel="icon" href="art/pieces/eagle.svg" />
     <link rel="stylesheet" href="style.css" />
     <!-- Every module at once, instead of one after another. -->
+    <link rel="modulepreload" href="../data/cards.js" />
     <link rel="modulepreload" href="../game/abilities.js" />
     <link rel="modulepreload" href="../game/data.js" />
     <link rel="modulepreload" href="../game/engine.js" />
@@ -72,7 +78,7 @@
     <div id="cover">
       <div class="plaque">
         <h1>Pax Pamir</h1>
-        <p>Setting the table.</p>
+        <p id="setting">Setting the table.</p>
       </div>
     </div>
     <div id="asks" role="status"></div>
@@ -82,6 +88,21 @@
     <div id="toasts" role="status" popover="manual"></div>
     <div id="zoom" aria-hidden="true"></div>
     <dialog id="sheet"></dialog>
+    <script>
+      // Browsers from before 2022 cannot run the game, and would show nothing.
+      window.addEventListener(
+        "error",
+        function (event) {
+          var setting = document.getElementById("setting");
+          if (!setting) return;
+          setting.textContent =
+            event.target === window
+              ? "This browser is too old for the game. Update it, or open the link in another one."
+              : "Part of the game did not load. Check your internet and reload the page.";
+        },
+        true,
+      );
+    </script>
     <script type="module" src="app.js"></script>
   </body>
 </html>

@@ -13,6 +13,14 @@ export const newKey = () =>
     .replaceAll("+", "-")
     .replaceAll("/", "_");
 
+/** A signal that ends a request after `ms`, or when `other` does. */
+function patience(ms, other) {
+  const mine = new AbortController();
+  const end = () => mine.abort();
+  setTimeout(end, ms);
+  other?.addEventListener("abort", end, { once: true });
+  return mine.signal;
+}
 /** One request. An error has the server's status, or 0 if it never answered. */
 async function once(path, { key, body, signal }) {
   let response;
@@ -42,7 +50,7 @@ export async function api(path, { key, body } = {}) {
   const marked = body && { once: newKey(), ...body };
   for (let i = 0; ; i++) {
     try {
-      const signal = AbortSignal.timeout(10_000);
+      const signal = patience(10_000);
       return await once(path, { key, body: marked, signal });
     } catch (error) {
       if (error.status || i === TRIES.length) throw error;
@@ -58,7 +66,7 @@ export async function hosted(trying) {
   for (const wait of [0, ...TRIES.slice(0, trying ? 4 : 1)]) {
     await pause(wait);
     try {
-      const signal = AbortSignal.timeout(10_000);
+      const signal = patience(10_000);
       return (await once("health", { signal })).game === "pax-pamir";
     } catch (error) {
       // An answer without our server behind it settles it, silence does not.
@@ -97,10 +105,7 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
       try {
         // Without a line to rely on, ask for an answer at once.
         const from = attempt ? "" : since;
-        const signal = AbortSignal.any([
-          mine.signal,
-          AbortSignal.timeout(from ? PATIENCE : 10_000),
-        ]);
+        const signal = patience(from ? PATIENCE : 10_000, mine.signal);
         const next = await once(`rooms/${id}/wait?since=${from}`, {
           key,
           signal,
@@ -137,6 +142,13 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
     if (document.hidden) hidden = Date.now();
     else if (hidden && Date.now() - hidden > 2000) again();
   };
+  // Browsers also report every change of speed. Only a new kind of line counts.
+  let kind = navigator.connection?.type;
+  const moved = () => {
+    if (navigator.connection.type === kind) return;
+    kind = navigator.connection.type;
+    again();
+  };
   const lost = () => isDown(true);
   const back = ({ persisted }) => persisted && again();
   // Timers stand still while a computer sleeps, so a gap shows that it did.
@@ -151,7 +163,7 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
     [window, "online", again],
     [window, "offline", lost],
     [window, "pageshow", back],
-    [navigator.connection, "change", again],
+    [navigator.connection, "change", moved],
   ];
   for (const [on, event, what] of ears) on?.addEventListener?.(event, what);
   function stop() {

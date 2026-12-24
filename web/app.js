@@ -933,6 +933,7 @@ function arrive(next) {
   if (room.taught && !old?.view && !taughtHere(room.id)) setCoaching(true);
   const moved = !old?.view || old.move !== room.move;
   if (moved) {
+    lively = Date.now();
     // Whatever was on its way has arrived, even if its answer got lost.
     busy = false;
     line.sending = 0;
@@ -1054,6 +1055,30 @@ function tick() {
 }
 setInterval(tick, 500);
 setInterval(showLine, 1000);
+
+// A phone that locks itself drops out of the game, so its screen stays on while
+// a game is on, for ten minutes after the last thing that happened.
+let screenLock = null;
+let lively = 0;
+let wanting = false;
+async function keepScreenOn() {
+  const want =
+    ["playing", "lesson"].includes(room?.status) &&
+    !document.hidden &&
+    Date.now() - lively < 600_000;
+  if (!want) {
+    screenLock?.release();
+    screenLock = null;
+  } else if (!wanting && (!screenLock || screenLock.released)) {
+    wanting = true;
+    screenLock =
+      (await navigator.wakeLock?.request("screen").catch(() => null)) ?? null;
+    wanting = false;
+  }
+}
+document.addEventListener("pointerdown", () => (lively = Date.now()));
+document.addEventListener("visibilitychange", keepScreenOn);
+setInterval(keepScreenOn, 5000);
 
 function hearChat(old) {
   const last = room.chat.at(-1)?.id ?? 0;
@@ -1340,6 +1365,17 @@ const DO = {
     setSound({ mute: !sound().mute });
     hear("tap");
     drawMute();
+  },
+  async share() {
+    try {
+      await navigator.share({
+        title: "Pax Pamir",
+        text: "Join my table for a game of Pax Pamir.",
+        url: invitation(),
+      });
+    } catch {
+      // They changed their mind, or can still copy the link.
+    }
   },
   record() {
     const { id, seats, options, view: now } = room;

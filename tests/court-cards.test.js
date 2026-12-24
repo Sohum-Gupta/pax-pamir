@@ -1,6 +1,9 @@
 // Every court card, against the checks listed for it in data/cards.json. The
 // expected result is read from the check's wording, which was written from the
 // printed card, not from the icon data the engine uses.
+import { readFile } from "node:fs/promises";
+import { packed } from "../scripts/pack-cards.js";
+import catalogue from "../data/cards.json" with { type: "json" };
 import { test } from "node:test";
 import { CARDS, COURT_CARDS } from "../game/data.js";
 import { ABILITY_CHECKS } from "./abilities.js";
@@ -25,6 +28,8 @@ import {
   winners,
 } from "../game/state.js";
 import { decision } from "../game/engine.js";
+
+const checks = new Map(catalogue.courtCards.map((c) => [c.id, c.tests]));
 
 const lower = (word) => word.toLowerCase();
 const other = (coalition) => (coalition === "british" ? "russian" : "british");
@@ -63,7 +68,7 @@ const GENERIC = [
 
 for (const id of COURT_CARDS)
   test(`${id} ${CARDS[id].name}`, async (t) => {
-    for (const text of CARDS[id].tests) {
+    for (const text of checks.get(id)) {
       const generic = GENERIC.find(([pattern]) => pattern.test(text));
       const special = ABILITY_CHECKS[id]?.[text];
       assert.ok(generic || special, `no check is written for: ${text}`);

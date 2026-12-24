@@ -46,7 +46,7 @@ export function lobbyHTML(room, link) {
     ([, label]) => label,
   );
   return `<h1>Your table</h1>
-    ${link && room.opening ? `<p role="status">Getting an address your friends can reach. The invitation link appears here in a moment.</p>` : link ? `<p>Send this link to your friends. Anybody who has it can take a seat.${room.address?.startsWith("http:") ? " It works only on your own Wi-Fi for now." : ""}</p><div class="seat"><input id="link" readonly aria-label="Invitation link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}</div>` : ""}
+    ${link && room.opening ? `<p role="status">Getting an address your friends can reach. The invitation link appears here in a moment.</p>` : link ? `<p>Send this link to your friends. Anybody who has it can take a seat.${room.address?.startsWith("http:") ? " It works only on your own Wi-Fi for now." : ""}</p><div class="seat"><input id="link" readonly aria-label="Invitation link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}${navigator.share ? btn("share", "Share") : ""}</div>` : ""}
     <h2>Players</h2>${rows}
     ${open ? `<div class="seat open"><span>${open} more ${open === 1 ? "seat" : "seats"} open</span>${host ? btn("bot", "Add a computer") : ""}</div>` : ""}
     <h2>Rules</h2>
@@ -303,7 +303,7 @@ export function playersHTML(room, link) {
     })
     .join(
       "",
-    )}</table>${link ? `<h3>Lost somebody?</h3><p>Send them the table's link again. They choose their seat, and you let them in.</p><div class="seat"><input id="link" readonly aria-label="The table's link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}</div>` : ""}`;
+    )}</table>${link ? `<h3>Lost somebody?</h3><p>Send them the table's link again. They choose their seat, and you let them in.</p><div class="seat"><input id="link" readonly aria-label="The table's link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}${navigator.share ? btn("share", "Share") : ""}</div>` : ""}`;
 }
 export const seatLinkHTML = (
   link,
@@ -346,7 +346,7 @@ export function toast(text, { bad = false } = {}) {
   const host = document.querySelector("#toasts");
   host.append(el);
   // Shown again each time, to come out above any open window.
-  if (host.matches(":popover-open")) host.hidePopover();
+  if (host.hidePopover && host.matches(":popover-open")) host.hidePopover();
   host.showPopover?.();
   while (host.children.length > 3) host.firstChild.remove();
   setTimeout(() => el.remove(), 6000);
