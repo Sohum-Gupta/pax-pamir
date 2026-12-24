@@ -160,46 +160,41 @@ function pickFrom(choices, rng) {
   return choices[Math.floor(rng() * choices.length)].id;
 }
 
-test("the stream sends every change to every seat", async () => {
+test("waiting answers as soon as something changes, for every seat", async () => {
   const t = await table("Ana", "Ben");
-  const stop = new AbortController();
-  const response = await fetch(`${base}/api/rooms/${t.id}/stream`, {
-    headers: { authorization: `Bearer ${t.keys[1]}` },
-    signal: stop.signal,
-  });
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  const next = async (good) => {
-    for (;;) {
-      const found = text
-        .split("\n\n")
-        .slice(0, -1)
-        .filter((x) => x.startsWith("data: "))
-        .map((x) => JSON.parse(x.slice(6)))
-        .find(good);
-      if (found) return found;
-      const { value, done } = await reader.read();
-      assert.ok(!done);
-      text += decoder.decode(value, { stream: true });
-    }
-  };
-  const first = await next(() => true);
+  const wait = (p, since = "") =>
+    call(`rooms/${t.id}/wait?since=${since}`, { key: t.keys[p] });
+  const first = await wait(1);
   assert.equal(first.me, 1);
   assert.deepEqual(
     first.seats.map((x) => x.here),
     [false, true],
   );
+  let news = wait(1, first.stamp);
   await t.act(0, "start");
-  await next((x) => x.status === "playing");
+  const started = await news;
+  assert.equal(started.status, "playing");
+  news = wait(1, started.stamp);
   await t.act(0, "chat", { text: "<b>hello</b>" });
-  const said = await next((x) => x.chat.length);
-  assert.equal(said.chat[0].text, "<b>hello</b>");
-  stop.abort();
-  await until(
-    () => t.look(0),
-    (x) => !x.seats[1].here,
-  );
+  assert.equal((await news).chat[0].text, "<b>hello</b>");
+  // A stamp from before a restart is never mistaken for the current one.
+  const { stamp } = await t.look(1);
+  await app.close();
+  await open();
+  assert.notEqual((await wait(1, stamp)).stamp, stamp);
+});
+
+test("a player who lost their seat gets back in with the host's new link", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "start");
+  assert.equal((await t.act(1, "relink", { seat: 0 })).code, 403);
+  assert.equal((await t.act(0, "relink", { seat: 0 })).code, 409);
+  const { granted, notices } = await t.act(0, "relink", { seat: 1 });
+  assert.match(notices.at(-1).text, /new link for Ben/);
+  assert.equal((await t.look(1)).code, 403);
+  const back = await call(`rooms/${t.id}`, { key: granted.key });
+  assert.equal(back.me, 1);
+  assert.ok(!("granted" in back));
 });
 
 test("computer seats and stand-ins finish a game by themselves", async () => {

@@ -22,12 +22,21 @@ table has a chat, optional turn clocks, undo and redo, and a replay of the whole
 game. Games are saved after every move, so a closed browser or a restarted
 server loses nothing. If somebody has to go, the computer can play their seat.
 
-**At home:** `npm start` also prints an address for devices on the same Wi-Fi.
-Open the table from that address, so that the invitation link works for the
-others too. The computer running it has to stay on.
+**From a Mac, free and without any account:** double-click
+`Play Pax Pamir.command`. It gets what it needs on the first run (Node.js if
+missing, and Cloudflare's tunnel program), then opens the table in the browser.
+Invitation links work from anywhere while that window stays open. The address
+comes from a [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/),
+which promises no uptime and changes every time, so players of an unfinished
+game get back in with a new link from the host: Menu, Players, New link.
+Tables are kept in `~/Library/Application Support/Pax Pamir`.
 
-**On Railway or another host:** deploy this repository; the `Dockerfile` is
-found by itself.
+On other systems, install Node.js and `cloudflared` and run
+`node scripts/play.js`. With `--home` it stays on your own Wi-Fi.
+
+**On Railway or another host, always on:** deploy this folder; the `Dockerfile`
+is found by itself. From a copy without GitHub, use `railway init` and
+`railway up`.
 
 1. Attach a volume at `/data`. Without it, every update erases the games.
 2. Set the health check path to `/api/health`.
@@ -51,6 +60,7 @@ saved file does hold every hand and the deck, so keep it private.
 | `server/rooms.js` | Seats, moves, computer seats and what the host may do        |
 | `server/clock.js` | Turn limits, time banks and running out of time              |
 | `server/store.js` | Saved tables, chat and replays, in one SQLite file           |
+| `scripts/play.js` | Hosts from this computer, with a public address              |
 | `web/net.js`      | The browser's live connection, and the seats it holds        |
 | `web/online.js`   | Lobby, clock, chat, replay and players screens               |
 | `game/policy.js`  | The computer player: one step ahead, using public facts only |

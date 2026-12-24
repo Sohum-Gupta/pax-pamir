@@ -22,6 +22,8 @@ import {
 
 const SEATS = 5;
 const BOT_NAMES = ["Maya", "Tom", "Leila", "Omar", "Zara"];
+const LONGEST_POLL = 25_000; // hosts drop connections that stay silent
+const AWAY_AFTER = 5000;
 const LONGEST_WAIT = 2 ** 31 - 1; // of setTimeout
 
 export class Refusal extends Error {
@@ -56,8 +58,14 @@ function cleanOptions(input = {}) {
   return options;
 }
 
-export function openRooms(store, { botDelay = 900 } = {}) {
-  const streams = new Map(); // table id -> Set of { hash, send }
+export function openRooms(
+  store,
+  { botDelay = 900, address = () => null } = {},
+) {
+  const waiting = new Map(); // table id -> Set of functions to call on a change
+  const present = new Map(); // table id -> Map of key hash to { lines, timer }
+  const changes = new Map(); // table id -> how often it changed
+  const boot = token(6); // so that no count survives a restart
   const timers = new Map(); // table id -> what the server does next there
 
   // ---------------------------------------------------------------- Reading
@@ -79,13 +87,15 @@ export function openRooms(store, { botDelay = 900 } = {}) {
 
   /** Everything seat `p` is shown. */
   function look(room, p) {
-    const here = [...(streams.get(room.id) ?? [])].map((x) =>
-      seatOf(room, x.hash),
+    const here = [...(present.get(room.id)?.keys() ?? [])].map((x) =>
+      seatOf(room, x),
     );
     const { session } = room;
     return {
       id: room.id,
       revision: room.revision,
+      stamp: stamp(room.id),
+      address: address(),
       status: room.status,
       me: p,
       host: p === 0,
@@ -104,12 +114,31 @@ export function openRooms(store, { botDelay = 900 } = {}) {
       view: session ? viewFor(session.game, p) : null,
     };
   }
-  function tell(room) {
-    for (const x of streams.get(room.id) ?? []) {
-      const p = seatOf(room, x.hash);
-      if (p < 0) x.close();
-      else x.send(look(room, p));
-    }
+  const stamp = (id) => `${boot}.${changes.get(id) ?? 0}`;
+  /** Wakes everybody who is waiting for this table to change. */
+  function tell({ id }) {
+    changes.set(id, (changes.get(id) ?? 0) + 1);
+    for (const wake of [...(waiting.get(id) ?? [])]) wake();
+  }
+  /** Counts a browser as here while it waits, and a little after. */
+  function arrive(id, keyHash) {
+    if (!present.has(id)) present.set(id, new Map());
+    const list = present.get(id);
+    const known = list.get(keyHash);
+    const entry = known ?? { lines: 0, timer: null };
+    clearTimeout(entry.timer);
+    entry.lines++;
+    list.set(keyHash, entry);
+    if (!known) tell({ id });
+    return function depart() {
+      if (--entry.lines) return;
+      entry.timer = setTimeout(() => {
+        list.delete(keyHash);
+        if (!list.size) present.delete(id);
+        tell({ id });
+      }, AWAY_AFTER);
+      entry.timer.unref?.();
+    };
   }
 
   // ---------------------------------------------------------------- Changing
@@ -327,6 +356,21 @@ export function openRooms(store, { botDelay = 900 } = {}) {
         if (r.clock) notice(r, text);
       });
     },
+    /**
+     * Gives a player who lost their seat a new key, for the host to pass on.
+     * The old key stops working and everybody is told, so it is no way to peek.
+     */
+    relink(room, p, { seat }) {
+      onlyHost(p);
+      if (!seat || !room.seats[seat] || room.seats[seat].bot || !room.session)
+        throw new Refusal(409, "There is nobody to replace in that seat.");
+      const key = token(24);
+      const next = change(room, (r) => {
+        r.seats[seat].key = hash(key);
+        notice(r, `The host made a new link for ${r.seats[seat].name}'s seat.`);
+      });
+      return { ...next, granted: { seat, key } };
+    },
     /** Lets the computer play a person's seat, or gives the seat back. */
     auto(room, p, { seat, on }) {
       if (seat !== p) onlyHost(p);
@@ -416,31 +460,47 @@ export function openRooms(store, { botDelay = 900 } = {}) {
         throw new Refusal(404, "There is no such action.");
       const next = ACTIONS[action](room, p, input);
       const seat = seatOf(next, hash(key));
-      return seat < 0 ? { left: true } : look(next, seat);
+      if (seat < 0) return { left: true };
+      const { granted } = next;
+      return { ...look(next, seat), ...(granted && { granted }) };
     },
     replay(id, key) {
       const { room } = enter(id, key);
       return { frames: store.frames(room.id) };
     },
-    /** Keeps `send` up to date with one seat's view. Returns how to stop. */
-    watch(id, key, send, close) {
-      const { room } = enter(id, key);
-      const entry = { hash: hash(key), send, close };
-      if (!streams.has(id)) streams.set(id, new Set());
-      streams.get(id).add(entry);
-      tell(room);
-      return () => {
-        const list = streams.get(id);
-        if (!list?.delete(entry)) return;
-        if (list.size) tell(store.load(id));
-        else streams.delete(id);
-      };
+    /**
+     * Answers with one seat's view as soon as the table differs from `since`,
+     * or with null when nothing happened for a while. `signal` ends the wait.
+     */
+    async wait(id, key, since, signal) {
+      enter(id, key);
+      const depart = arrive(id, hash(key));
+      try {
+        if (since === stamp(id)) {
+          let wake;
+          const changed = new Promise((done) => (wake = done));
+          const timer = setTimeout(wake, LONGEST_POLL);
+          if (!waiting.has(id)) waiting.set(id, new Set());
+          waiting.get(id).add(wake);
+          signal.addEventListener("abort", wake);
+          await changed;
+          clearTimeout(timer);
+          waiting.get(id)?.delete(wake);
+          if (!waiting.get(id)?.size) waiting.delete(id);
+        }
+        if (signal.aborted || since === stamp(id)) return null;
+        const { room, p } = enter(id, key);
+        return look(room, p);
+      } finally {
+        depart();
+      }
     },
     close() {
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
-      for (const list of streams.values()) for (const x of [...list]) x.close();
-      streams.clear();
+      for (const list of present.values())
+        for (const { timer } of list.values()) clearTimeout(timer);
+      present.clear();
     },
   };
 }
