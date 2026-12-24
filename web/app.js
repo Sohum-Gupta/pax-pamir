@@ -229,7 +229,8 @@ function paint() {
   // On phones a closed tab may hold some of what can be picked.
   for (const b of document.querySelectorAll("#tabs button"))
     b.classList.toggle("live", !main && !!$(`#${b.dataset.do.slice(4)} .can`));
-  pointAt(lesson && !focus ? shown.step?.point : []);
+  for (const el of pointAt(lesson && !focus ? shown.step?.point : []))
+    if (el.closest("#market")) el.scrollIntoView({ block: "nearest" });
   $("#app").classList.toggle("replaying", !!replay);
   tick();
   $("#shelf").style.setProperty("--me", `var(--${COLORS[seat]})`);
