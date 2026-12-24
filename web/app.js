@@ -87,7 +87,18 @@ import { GUIDE, explain } from "./words.js";
 
 const $ = (s) => document.querySelector(s);
 const STORE = "pax-pamir-table";
-const BOT_DELAY = 800;
+// How long a computer's move stays before the next one, on this device.
+const PACES = { calm: 1900, normal: 1000, quick: 450 };
+const PACE = "pax-pamir-pace";
+const pace = () => {
+  try {
+    return localStorage.getItem(PACE) in PACES
+      ? localStorage.getItem(PACE)
+      : "normal";
+  } catch {
+    return "normal";
+  }
+};
 const REVEAL_DELAY = 1900; // a rival's played card is held up for everybody
 const canHover = matchMedia("(hover: hover)");
 const narrow = matchMedia("(max-width: 999px)");
@@ -429,7 +440,7 @@ function advance() {
     timer = setTimeout(
       () =>
         make(actor, pickMove(session.game, Math.random, seats[actor].level)),
-      hurry ? 0 : held || BOT_DELAY,
+      hurry ? 0 : held || PACES[pace()],
     );
     return;
   }
@@ -727,6 +738,9 @@ const menuSheet = () =>
             button("record", "Save a game record") +
             button("new", "Leave the table")
           : (tape ? button("replay", "Replay the game") : "") +
+            (seats.some((x) => x.bot)
+              ? button("pace", `Computer players: ${pace()} pace`)
+              : "") +
             button("new", "New game")
     }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. <span class="keys">Keys: C chat, L log, R replay, T clock, U undo, M sound.</span></p>' : ""}${CREDITS}`,
   );
@@ -1520,6 +1534,16 @@ const DO = {
       document.execCommand("copy");
     }
     toast("Copied.");
+  },
+  pace() {
+    const all = Object.keys(PACES);
+    try {
+      localStorage.setItem(PACE, all[(all.indexOf(pace()) + 1) % all.length]);
+    } catch {
+      // Private windows may refuse storage; the pace stays normal.
+    }
+    menuSheet();
+    $('#sheet [data-do="pace"]').focus();
   },
   sound: () => sheet(soundHTML(), view ? {} : { then: () => {} }),
   mute() {
