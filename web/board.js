@@ -234,7 +234,10 @@ export function drawBoard(host, view, colors, targets, fresh = new Set()) {
     el.classList.toggle("ruled", p !== null);
     el.classList.toggle("can", targets.has(el.dataset.key));
     reach(el, targets.has(el.dataset.key));
-    el.innerHTML = `<title>${title(region)}: ${p === null ? "no ruler" : `ruled by ${view.players[p].name}`}</title>`;
+    el.setAttribute(
+      "aria-label",
+      `${title(region)}: ${p === null ? "no ruler" : `ruled by ${view.players[p].name}`}`,
+    );
   }
   for (const el of host.querySelectorAll(".border")) {
     el.classList.toggle("can", targets.has(el.dataset.key));

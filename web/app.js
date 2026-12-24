@@ -39,6 +39,7 @@ import {
   handHTML,
   marketHTML,
   plural,
+  regionHTML,
   rivalsHTML,
   tool,
 } from "./panels.js";
@@ -1651,6 +1652,8 @@ document.addEventListener("click", (event) => {
   const holder = el.parentElement.closest("[data-key]");
   const key = [el, holder].find((x) => targets.has(x?.dataset.key)) ?? el;
   pick(key.dataset.key);
+  const region = regionOf(event.target);
+  if (region && !canHover.matches) showRegion(region);
 });
 document.addEventListener("keydown", (event) => {
   const spot = event.target.closest?.('#map [role="button"]');
@@ -1718,6 +1721,26 @@ function showZoom(el) {
   zoom.style.top = `${clamp(el.closest("#shelf") ? floor : box.top - 40, floor)}px`;
   zoom.classList.add("on");
 }
+/** The region of the map under an element, unless a choice is being made there. */
+function regionOf(el) {
+  const key = el?.closest?.("#map [data-key]")?.dataset.key;
+  if (!key || !view || replay || current().targets.has(key)) return null;
+  const at = key.startsWith("piece:") ? key.split("@")[1] : key.slice(7);
+  return at in view.rulers ? at : null;
+}
+function showRegion(region) {
+  const zoom = $("#zoom");
+  delete zoom.dataset.card;
+  zoom.innerHTML = `<div class="land">${regionHTML(view, region)}</div>`;
+  const box = $(`#map [data-key="region:${region}"]`).getBoundingClientRect();
+  const map = $("#map").getBoundingClientRect();
+  const [w, h] = [zoom.offsetWidth, zoom.offsetHeight];
+  // Beside the region, so that its pieces stay in sight.
+  const left = box.left - map.left > w ? box.left - w + 12 : box.right - 12;
+  zoom.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, left))}px`;
+  zoom.style.top = `${Math.max(8, Math.min(innerHeight - h - 8, box.top + 8))}px`;
+  zoom.classList.add("on");
+}
 // Cards also slide under a pointer that lies still. Those wait for it to move, so
 // that nothing opens over the table unasked.
 let point = "";
@@ -1736,6 +1759,11 @@ document.addEventListener("mouseover", (event) => {
   under = null;
   clearTimeout(hoverTimer);
   hideZoom();
+  const region = el ? null : regionOf(event.target);
+  if (region)
+    hoverTimer = setTimeout(() => {
+      if (event.target.isConnected && !$("#app.aim")) showRegion(region);
+    }, 500);
   if (!el) return;
   if (at(event) === point) under = el;
   else rest(el);
