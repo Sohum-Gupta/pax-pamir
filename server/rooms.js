@@ -8,15 +8,19 @@ import { canTravel, play, redo, startSession, undo } from "../game/history.js";
 import { pickMove } from "../game/policy.js";
 import { viewFor } from "../game/view.js";
 import {
+  addTime,
+  announce,
   clockView,
   expired,
   follow,
   newClock,
+  reconfigure,
   remaining,
   settle,
   span,
   summary,
   timed,
+  upgraded,
   validateTimer,
 } from "./clock.js";
 
@@ -24,6 +28,8 @@ const SEATS = 5;
 const BOT_NAMES = ["Maya", "Tom", "Leila", "Omar", "Zara"];
 const LONGEST_POLL = 25_000; // hosts drop connections that stay silent
 const AWAY_AFTER = 5000;
+const HEARTBEAT = 10_000;
+const NAP = 3 * HEARTBEAT; // a longer silence means the computer was asleep
 const LONGEST_WAIT = 2 ** 31 - 1; // of setTimeout
 
 export class Refusal extends Error {
@@ -71,11 +77,41 @@ export function openRooms(
   // ---------------------------------------------------------------- Reading
 
   function load(id) {
+    stayAwake();
+    return read(id);
+  }
+  function read(id) {
     const room = typeof id === "string" ? store.load(id) : null;
     if (!room)
       throw new Refusal(404, "This table does not exist on this server.");
-    return room;
+    return room.clock?.empty ? room : { ...room, clock: clockOf(room) };
   }
+  const clockOf = ({ clock }) => clock && upgraded(clock);
+
+  // Nobody can play while the server is off or its computer sleeps, so that
+  // time is on nobody's clock.
+  let awake = store.awake() ?? Date.now();
+  function stayAwake(longest = NAP) {
+    const now = Date.now();
+    const lost = now - awake;
+    awake = now;
+    if (lost <= longest) return;
+    for (const id of store.playing()) {
+      try {
+        change(read(id), ({ clock }) => {
+          clock.since = Math.min(now, clock.since + lost);
+        });
+      } catch (error) {
+        console.error(`Table ${id} could not be resumed.`, error);
+      }
+    }
+  }
+  const heartbeat = setInterval(() => {
+    stayAwake();
+    store.stayAwake(awake);
+  }, HEARTBEAT);
+  heartbeat.unref?.();
+
   const seatOf = (room, keyHash) =>
     room.seats.findIndex((x) => same(x.key, keyHash));
   function enter(id, key) {
@@ -156,9 +192,24 @@ export function openRooms(
     tell(next);
     return next;
   }
-  function notice(room, text) {
+  /** `about` may say that it is news of the clock, and whose. */
+  function notice(room, text, about = {}) {
     const at = Math.max(Date.now(), (room.notices.at(-1)?.at ?? 0) + 1);
-    room.notices = [...room.notices, { at, text }].slice(-10);
+    room.notices = [...room.notices, { at, text, ...about }].slice(-20);
+  }
+  function timeUp(room, which) {
+    const { actor, config } = room.clock;
+    const { name } = room.seats[actor];
+    const what =
+      which === "bank"
+        ? `${name}'s time bank is empty`
+        : `${name} ran out of time`;
+    const next = {
+      computer: "so the computer is playing for them",
+      pause: "so the game waits for the host to add time",
+      overtime: "and is playing in overtime",
+    }[config.expiry];
+    notice(room, `${what}, ${next}.`, { clock: true, seat: actor });
   }
   /** Makes a move or takes one back, with its clock and replay. */
   function advance(room, travel, p, choice) {
@@ -182,31 +233,29 @@ export function openRooms(
     const { clock } = room;
     if (room.status !== "playing" || clock.paused) return;
     const seat = room.seats[clock.actor];
-    const late = timed(clock.config) && clock.config.expiry === "computer";
     const left = remaining(clock);
     let wait = null;
     if (seat.bot || seat.auto) wait = botDelay;
-    else if (late) wait = left > 0 ? left + 5 : botDelay;
+    else if (left > 0) wait = left + 5;
+    else if (left !== null && clock.config.expiry === "computer")
+      wait = botDelay;
     if (wait === null) return;
     const timer = setTimeout(() => act(room.id), Math.min(wait, LONGEST_WAIT));
     timer.unref?.();
     timers.set(room.id, timer);
   }
   function act(id) {
-    const room = store.load(id);
+    const room = load(id);
     try {
       const { clock } = room;
       const seat = room.seats[clock.actor];
-      const late = expired(clock) && clock.config.expiry === "computer";
-      if (!seat.bot && !seat.auto && !late) return plan(room);
+      const person = !seat.bot && !seat.auto;
+      const late = person && expired(clock);
+      if (person && !late) return plan(room);
       change(room, (r) => {
-        if (late && !seat.bot && !seat.auto && r.clock.told !== clock.actor) {
-          r.clock.told = clock.actor;
-          notice(
-            r,
-            `${seat.name} ran out of time, so the computer is playing for them.`,
-          );
-        }
+        const news = late && announce(r.clock);
+        if (news) timeUp(r, news);
+        if (late && clock.config.expiry !== "computer") return;
         const frame = advance(r, play, clock.actor, pickMove(r.session.game));
         // Nobody can take back what the computer did.
         r.session = {
@@ -260,18 +309,27 @@ export function openRooms(
     return change(room, (r) => advance(r, travel, p, input.choice));
   };
 
+  const setClock = (room, config, how) => {
+    room.timer = config;
+    if (room.clock) room.clock = reconfigure(room.clock, config, how);
+  };
+  // Each changes the clock and says what happened. None touches the game.
   const TIMER = {
     set(room, input) {
-      room.timer = validateTimer(input.config);
-      if (room.clock) {
-        const old = room.clock;
-        room.clock = {
-          ...newClock(room.timer, room.seats.length),
-          owner: old.owner,
-        };
-        follow(room.clock, room.session.game);
-      }
-      return `The clock is now set to ${summary(room.timer)}. Everybody starts with full time.`;
+      const config = validateTimer(input.config);
+      if (!timed(config)) return TIMER.stop(room);
+      const kept = room.clock?.config.bank && config.bank;
+      setClock(room, config);
+      return `The host set the clock to ${summary(config)}. This turn starts afresh${kept ? ", and time used from a bank stays used" : ""}.`;
+    },
+    restart(room) {
+      const had = timed(room.clock.config);
+      setClock(room, room.clock.last, { refill: true });
+      return `The host ${had ? "restarted" : "started"} the clock: ${summary(room.timer)}. Everybody has full time.`;
+    },
+    stop(room) {
+      setClock(room, validateTimer());
+      return "The host took the clock away.";
     },
     pause(room) {
       settle(room.clock);
@@ -283,16 +341,15 @@ export function openRooms(
       room.clock.paused = false;
       return "The host resumed the table.";
     },
-    add(room, { seconds }) {
+    add(room, { seconds, seat }) {
       const { clock } = room;
       if (!Number.isInteger(seconds) || seconds < 30 || seconds > 86400)
         throw new RuleError("Add between 30 seconds and a day.");
       if (clock.actor === null || !timed(clock.config))
         throw new RuleError("Nobody is on the clock.");
-      settle(clock);
-      clock.extra[clock.actor] += seconds * 1000;
-      if (clock.config.bank) clock.bank[clock.actor] += seconds * 1000;
-      clock.told = null;
+      if (seat !== undefined && seat !== clock.actor)
+        throw new Refusal(409, "Somebody else is on the clock now.");
+      addTime(clock, seconds);
       return `The host gave ${room.seats[clock.actor].name} ${span(seconds)} more.`;
     },
   };
@@ -353,7 +410,7 @@ export function openRooms(
       if (room.status === "over") throw new Refusal(409, "The game is over.");
       return change(room, (r) => {
         const text = work(r, input);
-        if (r.clock) notice(r, text);
+        if (r.clock) notice(r, text, { clock: true, seat: r.clock.actor });
       });
     },
     /**
@@ -403,9 +460,10 @@ export function openRooms(
     },
   };
 
+  stayAwake(0);
   for (const id of store.playing()) {
     try {
-      plan(store.load(id));
+      plan(read(id));
     } catch (error) {
       console.error(`Table ${id} could not be resumed.`, error);
     }
@@ -496,6 +554,8 @@ export function openRooms(
       }
     },
     close() {
+      clearInterval(heartbeat);
+      store.stayAwake(Date.now());
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       for (const list of present.values())

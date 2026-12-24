@@ -21,6 +21,8 @@ export function openStore(dir) {
     CREATE TABLE IF NOT EXISTS chat (
       id INTEGER PRIMARY KEY AUTOINCREMENT, room TEXT NOT NULL,
       seat INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS server (
+      id INTEGER PRIMARY KEY CHECK (id = 1), awake INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS chat_by_room ON chat (room, id);`);
   const sql = {
     get: db.prepare("SELECT data FROM rooms WHERE id = ?"),
@@ -33,6 +35,8 @@ export function openStore(dir) {
     frames: db.prepare(
       "SELECT n, log, view FROM frames WHERE room = ? ORDER BY n",
     ),
+    awake: db.prepare("SELECT awake FROM server"),
+    stayAwake: db.prepare("INSERT OR REPLACE INTO server VALUES (1, ?)"),
     say: db.prepare(
       "INSERT INTO chat (room, seat, text, at) VALUES (?, ?, ?, ?)",
     ),
@@ -87,6 +91,9 @@ export function openStore(dir) {
         .all(id, count)
         .reverse()
         .map((row) => ({ ...row })),
+    /** When the server was last known to be running, or null. */
+    awake: () => sql.awake.get()?.awake ?? null,
+    stayAwake: (now) => sql.stayAwake.run(now),
     close: () => db.close(),
   };
 }

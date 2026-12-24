@@ -2,12 +2,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  addTime,
+  announce,
+  binding,
   clockView,
   expired,
   follow,
   newClock,
+  reconfigure,
   remaining,
   settle,
+  upgraded,
   validateTimer,
 } from "../server/clock.js";
 
@@ -77,4 +82,59 @@ test("impossible settings are refused", () => {
     { turn: 60, expiry: "explode" },
   ])
     assert.throws(() => validateTimer(bad));
+});
+
+test("the opening choice has its own limit and never costs bank time", () => {
+  const c = newClock(validateTimer({ bank: 600, increment: 30 }), 2);
+  follow(c, game(null, 1), 0);
+  assert.equal(remaining(c, 0), 120_000);
+  step(c, 50_000, 1);
+  assert.deepEqual(c.bank, [600_000, 630_000]);
+  assert.equal(c.total[1], 50_000);
+});
+
+test("changing the times keeps what a bank has used, a restart does not", () => {
+  const old = start({ turn: 300, bank: 600, increment: 10 });
+  step(old, 100_000, 1);
+  addTime(old, 60, 110_000);
+  const next = validateTimer({ turn: 60, bank: 1200 });
+  const c = reconfigure(old, next, {}, 120_000);
+  assert.deepEqual(c.bank, [1_110_000, 1_250_000]);
+  assert.equal(remaining(c, 120_000), 60_000);
+  const full = reconfigure(old, next, { refill: true }, 120_000);
+  assert.deepEqual(full.bank, [1_200_000, 1_200_000]);
+  assert.deepEqual(full.used, [0, 0]);
+  assert.deepEqual(full.total, [100_000, 20_000]);
+  assert.equal(full.actor, 1);
+});
+
+test("time is counted without a clock, which can start and stop midway", () => {
+  const c = start({});
+  assert.deepEqual(clockView(c, 40_000).total, [40_000, 0]);
+  assert.equal(clockView(c, 40_000).last.turn, 300);
+  const on = reconfigure(c, validateTimer({ turn: 90 }), {}, 40_000);
+  assert.equal(remaining(on, 40_000), 90_000);
+  const off = reconfigure(on, validateTimer(), {}, 50_000);
+  assert.equal(remaining(off, 50_000), null);
+  assert.equal(off.last.turn, 90);
+  assert.equal(off.total[0], 50_000);
+});
+
+test("an empty bank is announced once, until it is filled again", () => {
+  const c = start({ turn: 600, bank: 60 });
+  assert.equal(announce(c, 59_000), null);
+  assert.equal(binding(c, 59_000), "bank");
+  assert.equal(announce(c, 61_000), "bank");
+  step(c, 61_000, 1);
+  step(c, 62_000, 0);
+  assert.equal(announce(c, 63_000), null);
+  addTime(c, 60, 63_000);
+  assert.equal(announce(c, 200_000), "bank");
+});
+
+test("clocks saved by an older version still work", () => {
+  const { last, total, used, gained, empty, ...old } = start({ turn: 60 });
+  const c = upgraded(old);
+  assert.equal(remaining(c, 20_000), 40_000);
+  assert.deepEqual(clockView(c, 20_000).total, [20_000, 0]);
 });

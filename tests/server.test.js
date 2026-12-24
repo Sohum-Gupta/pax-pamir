@@ -220,7 +220,7 @@ test("computer seats and stand-ins finish a game by themselves", async () => {
   );
 });
 
-test("the computer plays on when time runs out, also after a restart", async () => {
+test("the computer plays on when time runs out, but not for time the server was off", async () => {
   const t = await table("Ana", "Ben");
   const config = { turn: 60 };
   assert.equal((await t.act(1, "timer", { op: "set", config })).code, 403);
@@ -230,8 +230,19 @@ test("the computer plays on when time runs out, also after a restart", async () 
   const real = Date.now;
   await app.close();
   try {
-    Date.now = () => real() + 61_000;
+    Date.now = () => real() + 3_600_000;
     await open();
+    now = await t.look(0);
+    assert.equal(now.move, 0);
+    assert.ok(now.clock.remaining > 55_000);
+    // A sleeping computer is the same, but shorter silences count.
+    Date.now = () => real() + 7_200_000;
+    assert.ok((await t.look(0)).clock.remaining > 55_000);
+    for (const s of [25, 50, 65]) {
+      Date.now = () => real() + 7_200_000 + s * 1000;
+      await t.look(0);
+    }
+    await t.act(0, "auto", { seat: 1 - actor, on: false }); // looks again
     now = await until(
       () => t.look(0),
       (x) => x.move > 0,
@@ -239,7 +250,7 @@ test("the computer plays on when time runs out, also after a restart", async () 
   } finally {
     Date.now = real;
   }
-  assert.match(now.notices[0].text, /ran out of time/);
+  assert.ok(now.notices.some((n) => /ran out of time/.test(n.text)));
   assert.ok(now.view.players[actor].loyalty);
 });
 
@@ -254,6 +265,29 @@ test("a paused table takes no moves until the host resumes it", async () => {
   assert.equal((await t.act(actor, "move", { move, choice })).code, 409);
   await t.act(0, "timer", { op: "resume" });
   assert.equal((await t.act(actor, "move", { move, choice })).code, 200);
+});
+
+test("the host starts, changes, extends and removes the clock mid-game", async () => {
+  const t = await table("Ana", "Ben");
+  const { clock, view } = await t.act(0, "start");
+  assert.equal(clock.remaining, null);
+  assert.equal((await t.act(1, "timer", { op: "restart" })).code, 403);
+  let now = await t.act(0, "timer", { op: "restart" });
+  assert.equal(now.clock.config.turn, 300);
+  const seat = now.clock.actor;
+  const add = { op: "add", seconds: 60 };
+  now = await t.act(0, "timer", { ...add, seat });
+  assert.ok(now.clock.remaining > 350_000);
+  assert.equal((await t.act(0, "timer", { ...add, seat: 1 - seat })).code, 409);
+  const config = { turn: 0, bank: 900, increment: 20 };
+  now = await t.act(0, "timer", { op: "set", config });
+  assert.equal(now.clock.bank[0], 900_000);
+  now = await t.act(0, "timer", { op: "stop" });
+  assert.equal(now.clock.remaining, null);
+  assert.equal(now.clock.last.bank, 900);
+  assert.deepEqual(now.view, (await t.look(0)).view);
+  assert.equal(now.view.decision.title, view.decision.title);
+  assert.equal(now.notices.filter((n) => n.clock).length, 4);
 });
 
 test("one address cannot flood the server", async () => {
