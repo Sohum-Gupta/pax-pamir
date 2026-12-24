@@ -1,7 +1,8 @@
 // Undo, saving, and what each seat is allowed to see.
 import { test } from "node:test";
 import { CARDS } from "../game/data.js";
-import { actorOf } from "../game/engine.js";
+import { playOut, seeded } from "../game/autoplay.js";
+import { actorOf, createGame } from "../game/engine.js";
 import {
   canTravel,
   load,
@@ -125,4 +126,33 @@ test("changing a view does not change the game", () => {
   view.market[0][0].card = null;
   view.log.push("x");
   assert.deepEqual(s, copy);
+});
+
+test("nothing a player is sent depends on what they cannot see", () => {
+  const rng = seeded(5);
+  let looked = 0;
+  for (let seed = 1; seed <= 6; seed++)
+    playOut(createGame(["A", "B", "C"], {}, seed), rng, (s) => {
+      // A card held up for a bribe has been shown.
+      if (rng() < 0.9 || s.pending[0].type.startsWith("bribe")) return;
+      for (const p of [0, 1, 2, null]) {
+        // Deal the hidden cards again: rivals' hands, the deck, unused cards.
+        const other = structuredClone(s);
+        const piles = [
+          ...other.players.filter((_, q) => q !== p).map((pl) => pl.hand),
+          other.deck,
+          other.unused,
+        ];
+        const cards = piles.flat().filter((id) => id <= 100);
+        cards.sort(() => rng() - 0.5);
+        for (const pile of piles)
+          pile.forEach((id, i) => {
+            if (id <= 100) pile[i] = cards.pop();
+          });
+        other.rng = 1;
+        assert.deepEqual(viewFor(other, p), viewFor(s, p));
+        looked++;
+      }
+    });
+  assert.ok(looked > 100);
 });

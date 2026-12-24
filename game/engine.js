@@ -769,7 +769,7 @@ const TASKS = {
       );
       const from = s.pieces[id];
       s.pieces[id] = c.place;
-      s.turn.placed.push(id);
+      if (!s.turn.placed.includes(id)) s.turn.placed.push(id);
       log(s, `${name(s, t.p)} buys the ${t.gift}-rupee gift.`, {
         p: t.p,
         piece: id,
@@ -1051,6 +1051,10 @@ const TASKS = {
   },
   blackmail: {
     ask(s, t) {
+      // The other Blackmail card may have cost its owner this one: with no
+      // cylinders left, its spy can be the last tribe that kept it in court.
+      if (!s.players[t.p].court.includes(t.card))
+        return { title: "Blackmail", choices: [] };
       const free = courtCardsIn(s, t.region).filter(
         (place) => !Object.values(s.pieces).includes(place),
       );

@@ -31,6 +31,12 @@ import { decision } from "../game/engine.js";
 
 const checks = new Map(catalogue.courtCards.map((c) => [c.id, c.tests]));
 
+test("data/cards.js holds the same cards as data/cards.json", async () => {
+  const file = new URL("../data/cards.js", import.meta.url);
+  // If this fails, run: node scripts/pack-cards.js
+  assert.equal(await readFile(file, "utf8"), packed());
+});
+
 const lower = (word) => word.toLowerCase();
 const other = (coalition) => (coalition === "british" ? "russian" : "british");
 

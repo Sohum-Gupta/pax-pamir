@@ -19,7 +19,7 @@ export const ABILITIES = {
         why: 3,
       })),
   },
-  // Shah Shuja Durrani: Claim of Ancient Lineage
+  // Shah Shujah Durrani: Claim of Ancient Lineage
   5: { taxesEveryRegion: true },
   // Durrani Royal Guard: Bodyguards
   15: { politicalSafeFromBetrayal: true },

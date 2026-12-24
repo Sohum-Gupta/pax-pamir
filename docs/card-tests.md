@@ -56,7 +56,7 @@ Intelligence 1, Afghan prize. Icons: spy. Actions: gift, move.
 - In court: hand limit rises by 1.
 - Betrayed: the betrayer may take it as an Afghan prize, changing loyalty if needed.
 
-### 5. Shah Shuja Durrani
+### 5. Shah Shujah Durrani
 
 Political 1, Afghan prize. Icons: tribe. Actions: build.
 
