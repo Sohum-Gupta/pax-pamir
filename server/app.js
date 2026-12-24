@@ -1,6 +1,7 @@
 // The web server for a computer or a container: the table's files, and the API.
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, readFileSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
+import { createHash } from "node:crypto";
 import { extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -28,7 +29,7 @@ export function createApp({
   ...settings
 }) {
   const store = openStore(dir);
-  const api = openApi(store, settings);
+  const api = openApi(store, { build: buildOf(), ...settings });
 
   async function reply(request, response, { status, value }) {
     let body = JSON.stringify(value);
@@ -84,6 +85,33 @@ export function createApp({
   };
 }
 
+/** Changes whenever the page's code does. */
+function buildOf() {
+  const sum = createHash("sha256");
+  for (const folder of ["web", "game"])
+    for (const name of readdirSync(join(root, folder)).sort())
+      if (/\.(js|css|html)$/.test(name))
+        sum.update(readFileSync(join(root, folder, name)));
+  return sum.digest("hex").slice(0, 12);
+}
+
+const packed = new Map(); // file -> { etag, data } of its text, compressed
+async function sendText(response, file, headers) {
+  let known = packed.get(file);
+  if (known?.etag !== headers.etag) {
+    known = { etag: headers.etag, data: await zip(readFileSync(file)) };
+    packed.set(file, known);
+  }
+  response
+    .writeHead(200, {
+      ...headers,
+      "content-encoding": "gzip",
+      "content-length": known.data.length,
+      vary: "accept-encoding",
+    })
+    .end(known.data);
+}
+
 function serveFile(request, response, pathname) {
   const refuse = () => response.writeHead(404).end("Not found");
   let path;
@@ -111,6 +139,11 @@ function serveFile(request, response, pathname) {
   };
   if (request.headers["if-none-match"] === etag)
     return response.writeHead(304, headers).end();
+  if (
+    /\.(js|css|html|json|svg)$/.test(file) &&
+    /\bgzip\b/.test(request.headers["accept-encoding"] ?? "")
+  )
+    return sendText(response, file, headers);
   // Safari asks for music piece by piece, and plays none without an answer.
   const [, from, to] =
     request.headers.range?.match(/^bytes=(\d+)-(\d*)$/) ?? [];

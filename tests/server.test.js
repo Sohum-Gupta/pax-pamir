@@ -10,12 +10,12 @@ import { createApp } from "../server/app.js";
 const dir = mkdtempSync(join(tmpdir(), "pax-pamir-"));
 let app;
 let base;
-async function open(limits = { create: 1e6, all: 1e6 }) {
-  app = createApp({ dir, limits, botDelay: 1 });
+async function open(limits = { create: 1e6, all: 1e6 }, more = {}) {
+  app = createApp({ dir, limits, botDelay: 1, ...more });
   await new Promise((done) => app.server.listen(0, "127.0.0.1", done));
   base = `http://127.0.0.1:${app.server.address().port}`;
 }
-before(open);
+before(() => open());
 after(async () => {
   await app.close();
   rmSync(dir, { recursive: true });
@@ -288,6 +288,97 @@ test("the host starts, changes, extends and removes the clock mid-game", async (
   assert.deepEqual(now.view, (await t.look(0)).view);
   assert.equal(now.view.decision.title, view.decision.title);
   assert.equal(now.notices.filter((n) => n.clock).length, 4);
+});
+
+test("a repeated request acts once, and gets a full answer", async () => {
+  const key = "k".repeat(32);
+  const make = () => call("rooms", { body: { name: "Ana", key } });
+  const made = await make();
+  assert.equal((await make()).room.id, made.room.id);
+  const { id } = made.room;
+  const body = { name: "Ben", invite: made.invite, key: "b".repeat(32) };
+  await call(`rooms/${id}/join`, { body });
+  const again = await call(`rooms/${id}/join`, { body });
+  assert.equal(again.code, 200);
+  assert.equal(again.room.seats.length, 2);
+  const act = (action, body, p = key) =>
+    call(`rooms/${id}/${action}`, { key: p, body });
+  const { move, view } = await act("start", {});
+  const p = view.decision.actor ? body.key : key;
+  const seat = await call(`rooms/${id}`, { key: p });
+  const choice = seat.view.decision.choices[0].id;
+  const input = { move, choice, once: "x" };
+  assert.equal((await act("move", input, p)).move, move + 1);
+  const repeated = await act("move", input, p);
+  assert.deepEqual([repeated.code, repeated.move], [200, move + 1]);
+  await act("chat", { text: "Hi", once: "y" });
+  assert.equal((await act("chat", { text: "Hi", once: "y" })).chat.length, 1);
+});
+
+test("a player who lost their browser asks at the door and is let in", async () => {
+  const t = await table("Ana", "Ben", "Cy");
+  const at = (path, body) => call(`rooms/${t.id}/${path}`, { body });
+  const { invite } = t;
+  assert.equal((await at("door", { invite: "wrong" })).code, 403);
+  assert.equal((await at("door", { invite })).open, true);
+  await t.act(0, "start");
+  const door = await at("door", { invite });
+  assert.equal(door.open, false);
+  assert.deepEqual(Object.keys(door.seats[0]), ["name", "bot", "here"]);
+  const key = "n".repeat(32);
+  const ask = () => at("ask", { invite, seat: 1, key });
+  assert.equal((await ask()).answer, "wait");
+  assert.equal((await call(`rooms/${t.id}`, { key })).code, 403);
+  assert.equal((await t.look(2)).asks.length, 0);
+  const [{ id }] = (await t.look(0)).asks;
+  const yes = { ask: id, yes: true };
+  assert.equal((await t.act(2, "admit", yes)).code, 403);
+  assert.equal((await t.act(0, "admit", yes)).asks.length, 0);
+  assert.equal((await ask()).answer, "in");
+  assert.equal((await call(`rooms/${t.id}`, { key })).me, 1);
+  assert.equal((await t.look(1)).code, 403);
+
+  // Anybody can let the host back in, and a no stays a no.
+  const host = { invite, seat: 0, key: "h".repeat(32) };
+  await at("ask", host);
+  const [who] = (await t.look(2)).asks;
+  await t.act(2, "admit", { ask: who.id, yes: false });
+  assert.equal((await at("ask", host)).answer, "no");
+  assert.equal((await t.look(0)).asks.length, 0);
+});
+
+test("somebody else runs the table while the host is long gone", async () => {
+  await app.close();
+  await open(undefined, { hostAway: 30 });
+  const t = await table("Ana", "Ben");
+  await t.act(0, "start");
+  const here = t.act.bind(null, 1, "timer", { op: "pause" });
+  assert.equal((await here()).code, 403);
+  const waiting = call(`rooms/${t.id}/wait?since=`, { key: t.keys[1] });
+  await waiting;
+  await new Promise((done) => setTimeout(done, 40));
+  assert.equal((await t.look(1)).host, true);
+  assert.equal((await here()).code, 200);
+  await call(`rooms/${t.id}/wait?since=`, { key: t.keys[0] });
+  assert.equal((await t.look(1)).host, false);
+  await app.close();
+  await open();
+});
+
+test("the page asks for all of its modules at once", async () => {
+  const page = await (await fetch(`${base}/web/`)).text();
+  const listed = [...page.matchAll(/"modulepreload" href="([^"]+)"/g)];
+  const at = (path, from) => new URL(path, new URL(from, `${base}/web/`)).href;
+  const found = new Set();
+  const visit = async (url) => {
+    if (found.has(url)) return;
+    found.add(url);
+    const code = await (await fetch(url)).text();
+    for (const [, next] of code.matchAll(/(?:from|import) "(\.[^"]+\.js)"/g))
+      await visit(at(next, url));
+  };
+  await visit(at("app.js", ""));
+  assert.deepEqual(listed.map(([, x]) => at(x, "")).sort(), [...found].sort());
 });
 
 test("one address cannot flood the server", async () => {
