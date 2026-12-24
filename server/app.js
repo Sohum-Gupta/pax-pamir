@@ -78,6 +78,8 @@ export function createApp({
     });
     if (!gone.signal.aborted) await reply(request, response, answer);
   });
+  // A tunnel keeps its connections for 90 seconds and must not find one closed.
+  server.keepAliveTimeout = 95_000;
   return {
     server,
     refresh: api.refresh,

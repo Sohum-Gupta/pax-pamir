@@ -113,7 +113,22 @@ export function openRooms(
     const room = typeof id === "string" ? store.load(id) : null;
     if (!room)
       throw new Refusal(404, "This table does not exist on this server.");
+    if (room.lesson && !fits.has(id)) return fit(room);
     return room.clock?.empty ? room : { ...room, clock: clockOf(room) };
+  }
+  const fits = new Set(); // tables whose lesson this version knows
+  /** A chapter that was rewritten since the table was saved starts again. */
+  function fit(room) {
+    fits.add(room.id);
+    try {
+      lessonView(room.lesson);
+      return room;
+    } catch {
+      const chapter = CHAPTERS[room.lesson.chapter] ? room.lesson.chapter : 0;
+      const next = { ...room, lesson: { ...newLesson(chapter), ready: [] } };
+      store.save(next);
+      return next;
+    }
   }
   const clockOf = ({ clock }) => clock && upgraded(clock);
 

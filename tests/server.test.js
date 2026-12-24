@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { seeded } from "../game/autoplay.js";
 import { createApp } from "../server/app.js";
+import { openStore } from "../server/file.js";
 
 const dir = mkdtempSync(join(tmpdir(), "pax-pamir-"));
 let app;
@@ -427,6 +428,23 @@ test("the host chooses how well a computer plays", async () => {
   assert.equal((await level(0, "easy")).seats[2].level, "easy");
   await t.act(0, "start");
   assert.equal((await level(0, "hard")).code, 409);
+});
+
+test("a chapter that was rewritten since starts again", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "learn");
+  await t.act(0, "lesson", { op: "chapter", chapter: 2, step: "0.0" });
+  await app.close();
+  const store = openStore(dir);
+  const room = store.load(t.id);
+  store.save({
+    ...room,
+    lesson: { ...room.lesson, picks: [null, "act:none", null] },
+  });
+  store.close();
+  await open();
+  const { lesson } = await t.look(1);
+  assert.deepEqual([lesson.chapter, lesson.picks], [2, []]);
 });
 
 test("odd addresses are refused and do not stop the server", async () => {
