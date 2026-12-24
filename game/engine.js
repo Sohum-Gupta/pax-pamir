@@ -201,6 +201,9 @@ export function decision(s, p) {
 
 /** Applies one offered choice and returns the new state; `state` is untouched. */
 export function transition(state, p, choiceId) {
+  // An id may come from anybody's browser. Only `preview` takes a whole choice.
+  if (typeof choiceId !== "string")
+    throw new RuleError("That choice is not available.");
   const s = preview(state, p, choiceId);
   delete s.tally;
   delete s.asked;
