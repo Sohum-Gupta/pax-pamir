@@ -48,12 +48,12 @@ import {
   lessonHTML,
   pointAt,
 } from "./lesson.js";
-import { api, hosted, keepSeat, listen, mySeats } from "./net.js";
+import { asksHTML, openDoor } from "./door.js";
+import { api, hosted, keepSeat, listen, mySeats, newKey } from "./net.js";
 import {
   callBack,
   calm as stopCalling,
   chatHTML,
-  joinHTML,
   lobbyHTML,
   newLinkHTML,
   playersHTML,
@@ -803,6 +803,8 @@ const showHash = (hash) =>
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname);
 
 function leave() {
+  door?.leave();
+  door = null;
   line?.stop();
   line = null;
   room = null;
@@ -814,22 +816,48 @@ function leave() {
   busy = false;
   stopCalling();
   $("#chat").hidden = true;
-  $("#offline").hidden = true;
+  showLine();
+  $("#asks").innerHTML = "";
+}
+/** Says how the line is, once it is worth saying. */
+function showLine() {
+  const el = $("#offline");
+  const down = line?.down ? Date.now() - line.down : 0;
+  const late = line?.sending && Date.now() - line.sending > 1500;
+  const own = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const text = !line?.down
+    ? late
+      ? "Sending your move."
+      : ""
+    : down < 30_000
+      ? "The connection dropped. Reconnecting."
+      : own
+        ? "Pax Pamir has stopped on this computer. Open it again, and the game goes on."
+        : `Still no answer. Check your internet. If that works, the game may have a new address: ask ${room?.host ? "for" : "the host for"} the link again.`;
+  el.hidden = !text;
+  el.classList.toggle("calm", !line?.down);
+  const more = down >= 30_000 ? button("again", "Try now") : "";
+  draw(el, `<span>${text}</span>${more}`);
 }
 /** Sits down at a table this browser has the key for. */
 function sit(id, key) {
   leave();
-  showHash(`table=${id}`);
+  // A browser that stores nothing keeps the seat in the page's address.
+  const kept = mySeats()[id]?.key === key;
+  showHash(kept ? `table=${id}` : `seat=${id}.${key}`);
   $("#app").hidden = true;
-  cover("<h1>Pax Pamir</h1><p>Finding your table.</p>");
-  line = { id, key, up: true };
+  cover(
+    `<h1>Pax Pamir</h1><p>Finding your table.</p><div class="acts">${button("home", "Back")}</div>`,
+  );
+  line = { id, key, down: null, sending: 0 };
   line.stop = listen(id, key, {
     onRoom: arrive,
-    onLine(up) {
-      $("#offline").hidden = up;
+    onLine(down) {
+      line.down = down;
+      showLine();
     },
-    onGone(why) {
-      keepSeat(id, null);
+    onGone(why, status) {
+      if (status === 403) keepSeat(id, null);
       showHash("");
       startScreen();
       toast(why, { bad: true });
@@ -843,6 +871,7 @@ async function send(action, input = {}) {
   if (isMove) {
     if (busy) return;
     busy = true;
+    from.sending = Date.now();
   }
   try {
     const answer = await api(`rooms/${from.id}/${action}`, {
@@ -854,13 +883,22 @@ async function send(action, input = {}) {
   } catch (error) {
     if (from === line) toast(error.message, { bad: true });
   } finally {
-    if (isMove) busy = false;
+    if (isMove && from === line) {
+      busy = false;
+      from.sending = 0;
+      showLine();
+    }
   }
 }
 
 /** Takes up an update from the server. */
 function arrive(next) {
-  if (!line || next.id !== line.id || next.revision < (room?.revision ?? 0))
+  if (!line || next.id !== line.id) return;
+  // Answers can overtake each other. A stamp counts up until a restart.
+  const [boot, count] = next.stamp.split(".");
+  const [known, last] = room?.stamp.split(".") ?? [];
+  if (boot === known && Number(count) < Number(last)) return;
+  if (boot === known && next.stamp === room.stamp && next.move === room.move)
     return;
   const old = room;
   room = { ...next, received: Date.now() };
@@ -873,12 +911,16 @@ function arrive(next) {
     : [];
   // The open clock window shows news of the clock itself.
   for (const n of fresh) if (!n.clock || !$("#clock-now")) toast(n.text);
-  if (room.status === "lobby") {
-    const { invite } = mySeats()[room.id] ?? {};
-    return cover(
-      lobbyHTML(room, invite && linkTo(`join=${room.id}.${invite}`)),
-    );
+  const asks = asksHTML(room);
+  if (asks && !drawn.get($("#asks"))) callBack("Somebody is at the door");
+  draw($("#asks"), asks);
+  if (old && room.host && !old.host)
+    toast("The host is away, so you can run the table until they are back.");
+  if (old?.build && old.build !== room.build) {
+    if (room.status === "lobby") return location.reload();
+    toast("A newer version of the game is out. Reload the page to get it.");
   }
+  if (room.status === "lobby") return cover(lobbyHTML(room, invitation()));
   hearChat(old);
   if (room.status === "lesson") return arriveLesson(old);
   if (lesson) {
@@ -890,6 +932,12 @@ function arrive(next) {
   }
   if (room.taught && !old?.view && !taughtHere(room.id)) setCoaching(true);
   const moved = !old?.view || old.move !== room.move;
+  if (moved) {
+    // Whatever was on its way has arrived, even if its answer got lost.
+    busy = false;
+    line.sending = 0;
+    showLine();
+  }
   const ready = (r) =>
     r?.view?.decision.actor === r?.me && !r.seats[r.me].auto && !r.clock.paused;
   if (ready(room) && !(old?.view && ready(old))) callBack();
@@ -925,6 +973,11 @@ function arrive(next) {
   if (current().mine) showNeeded();
 }
 
+/** The link that brings people to this table, if this browser knows it. */
+function invitation() {
+  const { invite } = mySeats()[room.id] ?? {};
+  return invite && linkTo(`join=${room.id}.${invite}`);
+}
 /** Turns the coach on once for each table that learned together. */
 function taughtHere(id) {
   if (mySeats()[id]?.coached) return true;
@@ -1000,6 +1053,7 @@ function tick() {
   ticked = left;
 }
 setInterval(tick, 500);
+setInterval(showLine, 1000);
 
 function hearChat(old) {
   const last = room.chat.at(-1)?.id ?? 0;
@@ -1078,17 +1132,15 @@ const FORMS = {
   async host(form) {
     const name = form.querySelector("#myname").value.trim();
     remember(name);
-    const made = await api("rooms", { body: { name } });
+    const made = await api("rooms", { body: { name, key: hostKey } });
+    hostKey = newKey();
     keepSeat(made.room.id, { key: made.key, invite: made.invite });
     sit(made.room.id, made.key);
   },
   async join(form) {
     const name = form.querySelector("#myname").value.trim();
     remember(name);
-    const { id, invite } = invited;
-    const { key } = await api(`rooms/${id}/join`, { body: { name, invite } });
-    keepSeat(id, { key });
-    sit(id, key);
+    await door.join(name);
   },
   async timer(form) {
     form.querySelector('[role="alert"]').textContent = "";
@@ -1104,7 +1156,8 @@ const FORMS = {
     if (text && (await send("chat", { text }))) field.value = "";
   },
 };
-let invited = null; // { id, invite } from the link that was opened
+let hostKey = newKey(); // the same if the first try got no answer
+let door = null; // the way in, for somebody with an invitation
 
 /** Gives the Mac app what this browser holds. The app opened this page. */
 async function handOver() {
@@ -1128,8 +1181,9 @@ async function handOver() {
 /** Opens whatever the address points at. */
 function route() {
   if (location.hash === "#hand-over") return handOver();
-  const [, what, rest] = location.hash.match(/^#(\w+)=([\w.-]+)$/) ?? [];
-  const [id, secret] = (rest ?? "").split(".");
+  // Messages can add a full stop or a bracket to the end of a link.
+  const [, what, id, secret] =
+    location.hash.match(/^#(\w+)=(\w+)(?:\.([\w-]+))?/) ?? [];
   if (!online || !what) return startScreen();
   const kept = mySeats()[id];
   if (what === "seat" && secret) {
@@ -1139,9 +1193,18 @@ function route() {
   if (kept) return sit(id, kept.key);
   if (what === "join" && secret) {
     leave();
-    invited = { id, invite: secret };
     $("#app").hidden = true;
-    return cover(joinHTML(remembered()));
+    door = openDoor({
+      id,
+      invite: secret,
+      name: remembered(),
+      show: cover,
+      enter(key) {
+        keepSeat(id, { key, invite: secret });
+        sit(id, key);
+      },
+    });
+    return;
   }
   showHash("");
   startScreen();
@@ -1236,7 +1299,15 @@ const DO = {
     if ((await send("timer", { op, ...time })) && $("#limits"))
       $("#limits").innerHTML = timerFormHTML(room.clock.config);
   },
-  players: () => sheet(playersHTML(room)),
+  players: () => sheet(playersHTML(room, invitation())),
+  again: () => line?.stop.again(),
+  knock: () => door?.look(),
+  claim: (p) => door?.claim(Number(p)),
+  admit(rest) {
+    const [ask, yes] = rest.split(":");
+    return send("admit", { ask, yes: yes === "yes" });
+  },
+  reload: () => location.reload(),
   async auto(rest) {
     const [p, on] = rest.split(":");
     await send("auto", { seat: Number(p), on: on === "on" });
@@ -1445,5 +1516,10 @@ function drawMute() {
 buildBoard($("#map"));
 tab("market");
 window.addEventListener("hashchange", route);
-online = await hosted();
-route();
+const expected = /^#(join|table|seat)=/.test(location.hash);
+online = await hosted(expected);
+if (!online && expected)
+  cover(
+    `<h1>Pax Pamir</h1><p>The game's server cannot be reached. Check your internet, or ask your host whether the game is running.</p><div class="acts">${button("reload", "Try again", "go")}</div>`,
+  );
+else route();

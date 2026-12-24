@@ -67,11 +67,6 @@ export function lobbyHTML(room, link) {
     }${host ? btn("timers", "Set a clock") : ""}${btn("home", "Back")}</div>`;
 }
 
-export const joinHTML = (name) => `<h1>Pax Pamir</h1>
-  <form id="join"><p>You are invited to a table. What should the others call you?</p>
-  <div class="seat"><input id="myname" aria-label="Your name" maxlength="14" required autocomplete="nickname" value="${esc(name)}"></div>
-  <p id="oops" role="alert"></p><div class="acts"><button class="btn go">Take a seat</button>${btn("home", "Back")}</div></form>`;
-
 // ---------------------------------------------------------------- Clocks
 
 const DAY = 86400;
@@ -291,7 +286,7 @@ export function timersHTML(room) {
 
 // ---------------------------------------------------------------- Players, menu, chat
 
-export function playersHTML(room) {
+export function playersHTML(room, link) {
   return `<h2>Players</h2><p>If somebody has to go, the computer can play for them until they are back.${room.host ? " A new link lets a player back into their seat from any browser, and replaces their old one." : ""}</p><table>${room.seats
     .map((x, p) => {
       const state = x.bot
@@ -306,7 +301,9 @@ export function playersHTML(room) {
       const lost = room.host && !x.bot && p !== room.me;
       return `<tr><th>${chip(p)}${esc(x.name)}${p === room.me ? " (you)" : ""}</th><td>${state}</td><td>${lost ? btn(`relink:${p}`, "New link") : ""} ${may ? btn(`auto:${p}:${x.auto ? "off" : "on"}`, x.auto ? "Give the seat back" : "Let the computer play") : ""}</td></tr>`;
     })
-    .join("")}</table>`;
+    .join(
+      "",
+    )}</table>${link ? `<h3>Lost somebody?</h3><p>Send them the table's link again. They choose their seat, and you let them in.</p><div class="seat"><input id="link" readonly aria-label="The table's link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}</div>` : ""}`;
 }
 export const seatLinkHTML = (
   link,
