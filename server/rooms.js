@@ -14,7 +14,7 @@ import {
   newLesson,
   retry,
 } from "../game/lesson.js";
-import { pickMove } from "../game/policy.js";
+import { LEVELS, pickMove } from "../game/policy.js";
 import { viewFor } from "../game/view.js";
 import {
   addTime,
@@ -193,6 +193,7 @@ export function openRooms(
       seats: room.seats.map((x, q) => ({
         name: x.name,
         bot: x.bot,
+        level: x.bot ? (x.level ?? "hard") : undefined,
         auto: !!x.auto,
         here: here.includes(q),
       })),
@@ -338,7 +339,8 @@ export function openRooms(
         const news = late && announce(r.clock);
         if (news) timeUp(r, news);
         if (late && clock.config.expiry !== "computer") return;
-        const frame = advance(r, play, clock.actor, pickMove(r.session.game));
+        const move = pickMove(r.session.game, Math.random, seat.level);
+        const frame = advance(r, play, clock.actor, move);
         // Nobody can take back what the computer did.
         r.session = {
           ...r.session,
@@ -500,7 +502,17 @@ export function openRooms(
       const taken = room.seats.map((x) => x.name.toLowerCase());
       const name = BOT_NAMES.find((x) => !taken.includes(x.toLowerCase()));
       return change(room, (r) => {
-        r.seats.push({ name, bot: true, key: null });
+        r.seats.push({ name, bot: true, level: "hard", key: null });
+      });
+    },
+    /** How well a computer seat plays. */
+    level(room, p, { seat, level }) {
+      onlyHost(room, p);
+      onlyLobby(room);
+      if (!room.seats[seat]?.bot || !LEVELS.includes(level))
+        throw new Refusal(400, "The computer has no such level.");
+      return change(room, (r) => {
+        r.seats[seat].level = level;
       });
     },
     /** The host can clear any other seat, and anybody can leave their own. */

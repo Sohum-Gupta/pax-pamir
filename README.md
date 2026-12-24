@@ -99,7 +99,7 @@ saved file does hold every hand and the deck, so keep it private.
 
 ## The computer players
 
-There are three levels, and online tables use the hard one. All of them know only
+There are three levels, and online the host picks one for each computer. All of them know only
 what their seat may know. The hard one remembers which cards everybody bought,
 as any attentive player can, since cards are bought face up.
 
