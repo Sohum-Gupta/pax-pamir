@@ -41,7 +41,7 @@ export function buildBoard(host) {
   host.innerHTML = `<svg viewBox="18 15 1052 600" role="img" aria-label="Map of the six regions">
     <image href="art/board.webp" x="18" y="15" width="1053" height="601"/>
     <g transform="translate(-1,632) scale(0.78125,-0.78125)">${paths(REGION_PATHS, "region")}${paths(BORDER_PATHS, "border")}</g>
-    <g class="rulers"></g><g class="pieces"></g></svg>`;
+    <g class="rulers"></g><g class="pieces"></g><g class="leaving"></g></svg>`;
 }
 
 /** Victory points run along the tiled edge: the top, down the right, then back. */
@@ -124,6 +124,41 @@ function reach(el, can) {
 }
 
 const SVG = "http://www.w3.org/2000/svg";
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+/** A piece that moves is lifted over the board. */
+function hop(el) {
+  if (calm.matches) return;
+  el.querySelector(".body").animate(
+    [
+      { transform: "none" },
+      { transform: "translateY(-20px) scale(1.12)", offset: 0.45 },
+      { transform: "none" },
+    ],
+    { duration: 560, easing: "ease-in-out" },
+  );
+}
+/** A piece leaves the board in a puff of dust. */
+function take(host, el, n) {
+  el.remove();
+  if (calm.matches || el.dataset.gone) return;
+  const layer = host.querySelector(".leaving");
+  el.removeAttribute("id");
+  el.removeAttribute("tabindex");
+  el.removeAttribute("role");
+  delete el.dataset.key;
+  el.setAttribute("class", "piece gone");
+  const dust = document.createElementNS(SVG, "g");
+  dust.setAttribute("class", "dust");
+  dust.innerHTML = Array.from({ length: 9 }, (_, i) => {
+    const a = (i / 9) * 2 * Math.PI;
+    const far = 26 + ((i * 7) % 11);
+    return `<circle r="${4 + (i % 3) * 2}" style="--x:${Math.cos(a) * far}px;--y:${Math.sin(a) * far}px"/>`;
+  }).join("");
+  el.append(dust);
+  el.style.setProperty("--wait", `${Math.min(n * 55, 900)}ms`);
+  layer.append(el);
+  setTimeout(() => el.remove(), 1900);
+}
 /** `fresh` holds the pieces that rivals placed or moved since your last turn. */
 export function drawBoard(host, view, colors, targets, fresh = new Set()) {
   const layer = host.querySelector(".pieces");
@@ -135,6 +170,8 @@ export function drawBoard(host, view, colors, targets, fresh = new Set()) {
     x: 58,
     y: 132 + SUITS.indexOf(view.favored) * 88.6,
   });
+  const first = !layer.children.length;
+  let landed = 0;
   for (const { id, kind, x, y, key } of spots) {
     // A block that turns from an army into a road needs the other picture.
     const name = `pc-${id}-${kind}`;
@@ -148,10 +185,16 @@ export function drawBoard(host, view, colors, targets, fresh = new Set()) {
           : pic(kind, ownerOf(id).replace("vp", "p"), colors);
       el = document.createElementNS(SVG, "g");
       el.id = name;
-      el.innerHTML = `<ellipse cx="3" cy="${h * 0.4}" rx="${w * 0.52}" ry="${w * 0.2}"/><rect x="${-w / 2 - 4}" y="${-h / 2 - 4}" width="${w + 8}" height="${h + 8}" rx="8"/><image href="${href}" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}"/>`;
+      el.innerHTML = `<ellipse cx="3" cy="${h * 0.4}" rx="${w * 0.52}" ry="${w * 0.2}"/><rect x="${-w / 2 - 4}" y="${-h / 2 - 4}" width="${w + 8}" height="${h + 8}" rx="8"/><g class="body"><image href="${href}" x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}"/></g>`;
       layer.append(el);
+      // Pieces that arrive together land one after the other.
+      el.querySelector(".body").style.animationDelay =
+        `${first ? 0 : 90 * landed++}ms`;
     }
-    el.style.transform = `translate(${x}px,${y}px)`;
+    const spot = `translate(${x}px,${y}px)`;
+    if (el.dataset.at && el.dataset.at !== spot) hop(el);
+    el.dataset.at = spot;
+    el.style.transform = spot;
     if (key) el.dataset.key = key;
     const can = key && targets.has(key);
     el.setAttribute(
@@ -160,14 +203,18 @@ export function drawBoard(host, view, colors, targets, fresh = new Set()) {
     );
     reach(el, can);
   }
-  for (const el of [...layer.children]) if (!seen.has(el.id)) el.remove();
+  let lost = 0;
+  for (const el of [...layer.children])
+    if (!seen.has(el.id)) take(host, el, lost++);
 
   host.querySelector(".rulers").innerHTML = REGIONS.map((r) => {
     const p = view.rulers[r];
     if (p === null) return "";
     const { x, y } = SPOT[r];
-    return `<circle cx="${x}" cy="${y}" r="27" style="stroke:var(--${colors[p]})"/>`;
+    const taken = host.dataset[r] !== `${p}`;
+    return `<circle cx="${x}" cy="${y}" r="27"${taken ? ' class="taken"' : ""} style="stroke:var(--${colors[p]})"/>`;
   }).join("");
+  for (const r of REGIONS) host.dataset[r] = `${view.rulers[r]}`;
   for (const el of host.querySelectorAll(".region")) {
     const region = el.dataset.key.slice(7);
     const p = view.rulers[region];

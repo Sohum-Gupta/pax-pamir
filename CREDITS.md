@@ -21,6 +21,13 @@ The table's pictures:
   [Pax Pamir card maker](https://github.com/Matthieuhakim/custom-pax-pamir),
   which took them from the same files.
 
+We drew marks on the cylinders and stripes and dots on the blocks, so nobody has
+to tell them apart by color.
+
+The music and sound effects in `web/sound/` are original, written for this table
+in `scripts/sound/` and under the same MIT license as the code. The music is
+played on the FluidR3 GM sound font by Frank Wen (MIT), which is not included.
+
 The fonts in `web/fonts/` are Alegreya Sans and Libre Baskerville, under the SIL
 Open Font License in the same folder.
 

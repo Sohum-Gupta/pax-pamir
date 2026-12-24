@@ -27,6 +27,7 @@ const TYPES = {
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
   ".woff2": "font/woff2",
+  ".mp3": "audio/mpeg",
 };
 const PUBLIC = ["web", "game", "data"];
 const LIMITS = { create: 20, all: 600 }; // requests a minute from one address
@@ -178,13 +179,27 @@ function serveFile(request, response, pathname) {
   const headers = {
     "content-type": TYPES[extname(file)] ?? "application/octet-stream",
     // Art rarely changes; code is checked every time so an update shows at once.
-    "cache-control": path.startsWith(join(sep, "web", "art"))
+    "cache-control": /^.web.(art|sound)\b/.test(path)
       ? "public, max-age=86400"
       : "no-cache",
     etag,
+    "accept-ranges": "bytes",
   };
   if (request.headers["if-none-match"] === etag)
     return response.writeHead(304, headers).end();
-  response.writeHead(200, headers);
-  createReadStream(file).pipe(response);
+  // Safari asks for music piece by piece, and plays none without an answer.
+  const [, from, to] =
+    request.headers.range?.match(/^bytes=(\d+)-(\d*)$/) ?? [];
+  const start = Number(from);
+  const end = Math.min(stat.size - 1, to ? Number(to) : stat.size - 1);
+  if (!(start <= end)) {
+    response.writeHead(200, { ...headers, "content-length": stat.size });
+    return createReadStream(file).pipe(response);
+  }
+  response.writeHead(206, {
+    ...headers,
+    "content-range": `bytes ${start}-${end}/${stat.size}`,
+    "content-length": end - start + 1,
+  });
+  createReadStream(file, { start, end }).pipe(response);
 }

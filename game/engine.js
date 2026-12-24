@@ -413,7 +413,7 @@ function putDown(s, t, owner, choice) {
   if (!s.turn.placed.includes(id)) s.turn.placed.push(id);
   log(
     s,
-    `${name(s, t.p)} places ${ownerName(s, owner)} ${kindAt(owner, choice.place)} on ${spot(choice.place)}${
+    `${name(s, t.p)} places ${COALITIONS.includes(owner) ? `${owner === "afghan" ? "an" : "a"} ${ownerName(s, owner)}` : "a"} ${kindAt(owner, choice.place)} on ${spot(choice.place)}${
       from === "supply" || from.startsWith("gift:")
         ? ""
         : `, taken from ${spot(from)}`
@@ -946,7 +946,7 @@ const TASKS = {
         s.pieces[piece] = "supply";
         log(
           s,
-          `${name(s, t.p)} removes ${ownerName(s, c.owner)} ${kindAt(c.owner, c.place)} from ${spot(c.place)}.`,
+          `${name(s, t.p)} removes ${COALITIONS.includes(c.owner) ? `${c.owner === "afghan" ? "an" : "a"} ${ownerName(s, c.owner)}` : `${ownerName(s, c.owner)}'s`} ${kindAt(c.owner, c.place)} from ${spot(c.place)}.`,
           {
             p: t.p,
             piece,
@@ -1344,7 +1344,7 @@ function buy(s, p, card) {
   slot.rupees = 0;
   log(
     s,
-    `${name(s, p)} buys ${cardName(card)} for ${rupees(price)}${found ? ` and collects ${found}` : ""}.`,
+    `${name(s, p)} buys ${cardName(card)} for ${price ? rupees(price) : "free"}${found ? ` and collects ${found}` : ""}.`,
     { p, card, price, found },
   );
   if (!CARDS[card].event) return s.players[p].hand.push(card);

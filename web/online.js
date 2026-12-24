@@ -1,5 +1,6 @@
 // The parts of the screen that only an online table has, as HTML strings built
 // from the server's latest update, plus small notices and the turn sound.
+import { play } from "./sound.js";
 import { COLORS, esc } from "./panels.js";
 
 const btn = (what, label, cls = "") =>
@@ -354,47 +355,10 @@ export function toast(text, { bad = false } = {}) {
   setTimeout(() => el.remove(), 6000);
 }
 
-const QUIET = "pax-pamir-quiet";
-export const quiet = () => {
-  try {
-    return localStorage.getItem(QUIET) === "yes";
-  } catch {
-    return false;
-  }
-};
-export function setQuiet(on) {
-  try {
-    localStorage.setItem(QUIET, on ? "yes" : "no");
-  } catch {
-    // It stays as it was.
-  }
-}
-let audio = null;
-// Browsers only allow sound once the page has been touched.
-document.addEventListener("pointerdown", () => {
-  audio ??= window.AudioContext && new AudioContext();
-  audio?.resume();
-});
-function chime() {
-  if (!audio || quiet()) return;
-  for (const [i, pitch] of [523.25, 783.99].entries()) {
-    const at = audio.currentTime + i * 0.16;
-    const tone = audio.createOscillator();
-    const volume = audio.createGain();
-    tone.type = "triangle";
-    tone.frequency.value = pitch;
-    volume.gain.setValueAtTime(0, at);
-    volume.gain.linearRampToValueAtTime(0.16, at + 0.02);
-    volume.gain.exponentialRampToValueAtTime(0.001, at + 0.7);
-    tone.connect(volume).connect(audio.destination);
-    tone.start(at);
-    tone.stop(at + 0.75);
-  }
-}
 const TITLE = document.title;
 let flashing = 0;
 export function callBack(words = "Your turn!") {
-  chime();
+  play("turn");
   if (!document.hidden && document.hasFocus()) return;
   clearInterval(flashing);
   let on = false;

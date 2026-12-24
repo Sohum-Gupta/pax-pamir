@@ -57,11 +57,9 @@ import {
   lobbyHTML,
   newLinkHTML,
   playersHTML,
-  quiet,
   replayHTML,
   rulesHTML,
   seatLinkHTML,
-  setQuiet,
   chipParts,
   clockButtonsHTML,
   clockNewsHTML,
@@ -72,13 +70,22 @@ import {
   timersHTML,
   toast,
 } from "./online.js";
+import { animate, banner, petals, snapshot } from "./motion.js";
+import {
+  hush,
+  muteHTML,
+  play as hear,
+  setSound,
+  sound,
+  soundHTML,
+  soundsFor,
+} from "./sound.js";
 import { layout, press } from "./targets.js";
 import { GUIDE, explain } from "./words.js";
 
 const $ = (s) => document.querySelector(s);
 const STORE = "pax-pamir-table";
 const BOT_DELAY = 800;
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const canHover = matchMedia("(hover: hover)");
 const narrow = matchMedia("(max-width: 999px)");
 
@@ -211,7 +218,8 @@ function promptHTML(mine, main, choices) {
       : "") +
     button("log", log) +
     (room ? button("chat", chatLabel()) : "") +
-    button("menu", "Menu");
+    button("menu", "Menu") +
+    muteHTML();
   const clock = room
     ? '<button type="button" id="clock" data-do="timers" title="Clock"></button>'
     : "";
@@ -308,15 +316,26 @@ function focusText(view, main, choices) {
 
 /** Applies a change to the session, redraws, and lets the next seat move. */
 function change(next) {
-  const before = snapshot();
-  const oldLog = session.game.log.length;
+  const before = snapshot(hurry);
+  const old = view;
   session = next;
   focus = null;
   sure = false;
   store();
   render();
-  fly(before);
-  news(oldLog);
+  happen(before, old, hurry);
+  news(old.log.length);
+}
+/** Lets a change be seen and heard. */
+function happen(before, old, rushed = false) {
+  animate(before, old, view);
+  if (rushed) return;
+  soundsFor(old, view).forEach((name, i) => hear(name, i * 0.14));
+  const now = view.turn.p;
+  if (now !== old.turn.p && now === seat && view.phase !== "over" && !lesson) {
+    banner("Your turn");
+    if (!room) hear("turn", 0.35);
+  }
 }
 /** Shows a Dominance Check or the result, if one just happened. */
 function news(oldLog) {
@@ -386,6 +405,7 @@ function pick(key) {
     return nudge();
   if (act.choose) return choose(act.choose);
   focus = act.focus;
+  hear(focus ? "pick" : "lift");
   sure = false;
   if (focus && view.decision.type === "main" && narrow.matches)
     if (view.players[seat].hand?.includes(Number(key.slice(5)))) tab("court");
@@ -426,7 +446,7 @@ function openLesson(at = newLesson()) {
 /** Shows a lesson as it is after a change, with cards flying as in a game. */
 function showLesson(next) {
   const before = snapshot();
-  const old = { chapter: lesson.chapter, log: view.log };
+  const old = { ...view, chapter: lesson.chapter };
   lesson = next;
   keepLesson();
   focus = null;
@@ -435,7 +455,7 @@ function showLesson(next) {
   render();
   const same =
     old.chapter === lesson.chapter && view.log.length >= old.log.length;
-  if (same) fly(before);
+  if (same) happen(before, old);
   showStep();
   const checks = same
     ? view.log.slice(old.log.length).filter((l) => l.check)
@@ -463,6 +483,7 @@ function showStep() {
 }
 function nudge() {
   const el = $("#prompt");
+  hear("no");
   el.classList.remove("nudge");
   void el.offsetWidth; // so that the animation starts over
   el.classList.add("nudge");
@@ -493,68 +514,6 @@ const LEARN = {
   },
 };
 
-// ---------------------------------------------------------------- Cards in motion
-
-const zoneOf = (el) =>
-  el.closest(".rival")?.dataset.key ?? el.closest("#market, #hand, #court")?.id;
-function snapshot() {
-  const cards = new Map();
-  if (calm.matches || hurry) return cards;
-  for (const el of document.querySelectorAll('#app [data-key^="card:"]'))
-    if (el.offsetParent)
-      cards.set(el.dataset.key, {
-        box: el.getBoundingClientRect(),
-        zone: zoneOf(el),
-      });
-  return cards;
-}
-/** Sends cards that changed hands across the table. */
-function fly(before) {
-  const buyer = view.log.findLast((l) => l.price !== undefined);
-  for (const [key, was] of before) {
-    const id = Number(key.slice(5));
-    let el = $(`#app [data-key="${key}"]`);
-    if (!el && was.zone === "market" && buyer?.card === id && !CARDS[id].event)
-      el = $(`#app [data-key="player:${buyer.p}"]`);
-    if (!el?.offsetParent || zoneOf(el) === was.zone) continue;
-    launch(id, was.box, el);
-  }
-  // A rival's card comes out of a hidden hand.
-  for (const el of document.querySelectorAll('.rival [data-key^="card:"]')) {
-    if (before.size && !before.has(el.dataset.key) && el.offsetParent)
-      launch(
-        Number(el.dataset.key.slice(5)),
-        el.closest(".rival").getBoundingClientRect(),
-        el,
-      );
-  }
-}
-function launch(id, from, el) {
-  const to = el.getBoundingClientRect();
-  const high = Math.max(from.height, to.height, 150);
-  const img = new Image();
-  img.src = face(id);
-  img.className = "flying";
-  img.style.height = `${high}px`;
-  document.body.append(img);
-  const at = (b) =>
-    `translate(${b.left + b.width / 2}px, ${b.top + b.height / 2}px) translate(-50%, -50%)`;
-  el.style.opacity = el.classList.contains("rival") ? "" : 0;
-  const move = img.animate(
-    [
-      {
-        transform: `${at(from)} scale(${Math.min(1, (from.height * 1.4) / high)})`,
-      },
-      { transform: `${at(to)} scale(${Math.min(1, to.height / high)})` },
-    ],
-    { duration: 480, easing: "cubic-bezier(.3,.7,.2,1)" },
-  );
-  move.onfinish = move.oncancel = () => {
-    img.remove();
-    el.style.opacity = "";
-  };
-}
-
 // ---------------------------------------------------------------- Sheets
 
 let afterSheet = null;
@@ -564,7 +523,10 @@ function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
   clearTimeout(timer);
   box.innerHTML = `${html}<div class="acts">${button("close", close, "go")}${extra}</div>`;
   afterSheet = then ?? advance;
-  if (!box.open) box.showModal();
+  if (!box.open) {
+    box.showModal();
+    if (html.startsWith("<h2>")) hear("sheet");
+  }
 }
 $("#sheet").addEventListener("close", () => {
   const next = afterSheet;
@@ -586,10 +548,15 @@ function showCheck(lines) {
       return `<h2>${final ? "Final Dominance Check" : "Dominance Check"}</h2>
         ${coalition ? `<img class="crest" style="--k:var(--${coalition})" src="art/pieces/${EMBLEM[coalition]}.svg" alt="">` : ""}
         <p><b>${coalition ? `The ${title(coalition)} coalition is dominant.` : "No coalition is dominant."}</b> ${why}</p>
-        ${standings(points.map((n, p) => `<tr><th>${seatName(p)}</th><td>${scores[p] === null ? "not loyal" : plural(scores[p], coalition ? "influence" : "cylinder").replace("influences", "influence")}</td><td><b>+${n}</b></td></tr>`))}`;
+        ${standings(points.map((n, p) => `<tr style="--i:${p}"><th>${seatName(p)}</th><td>${scores[p] === null ? "not loyal" : plural(scores[p], coalition ? "influence" : "cylinder").replace("influences", "influence")}</td><td><b>+${n}</b></td></tr>`))}`;
     })
     .join("");
-  sheet(html, {
+  hear("council", 0.1);
+  hush(4);
+  lines
+    .at(-1)
+    .check.points.forEach((n, p) => n && hear("point", 1.25 + 0.22 * p));
+  sheet(`<div class="council">${html}</div>`, {
     close: "Continue",
     then: () => (view.phase === "over" ? showResult() : advance()),
   });
@@ -600,6 +567,8 @@ function showResult() {
   const order = players
     .map((_, p) => p)
     .sort((a, b) => players[b].vp - players[a].vp);
+  hear("win");
+  hush(5);
   sheet(
     `<h2>${esc(names)} ${result.winners.length > 1 ? "share the win" : "wins"}</h2><p>${result.reason === "lead" ? "A lead of 4 points ends the game at once." : "The last Dominance Check ended the game."}</p>${standings(order.map((p) => `<tr><th>${seatName(p)}</th><td><b>${players[p].vp}</b> points</td></tr>`))}`,
     {
@@ -609,6 +578,7 @@ function showResult() {
         button("new", room ? "Leave the table" : "New game"),
     },
   );
+  petals();
 }
 function passTo(actor) {
   look();
@@ -639,10 +609,10 @@ const logSheet = () =>
       .reverse()
       .join("")}</ol>`,
   );
-const CREDITS = `<p class="small">Pax Pamir: Second Edition is designed by Cole Wehrle and published by Wehrlegig Games. Its art, card text and board are used and adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>, with files prepared by the <a href="https://www.rally-the-troops.com/pax-pamir/">Rally the Troops</a> module and the <a href="https://github.com/Matthieuhakim/custom-pax-pamir">Pax Pamir card maker</a>. The table's art stays under that license. Non-commercial fan project, not affiliated with or endorsed by the publisher.</p>`;
+const CREDITS = `<details class="about"><summary>About and credits</summary><p class="small">Pax Pamir: Second Edition is designed by Cole Wehrle and published by Wehrlegig Games. Its art, card text and board are used and adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>, with files prepared by the <a href="https://www.rally-the-troops.com/pax-pamir/">Rally the Troops</a> module and the <a href="https://github.com/Matthieuhakim/custom-pax-pamir">Pax Pamir card maker</a>. The table's art stays under that license. Non-commercial fan project, not affiliated with or endorsed by the publisher. The music and sounds are original, played on the <a href="https://packages.ubuntu.com/noble/fluid-soundfont-gm">FluidR3</a> sound font.</p></details>`;
 const menuSheet = () =>
   sheet(
-    `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${lesson ? button("lesson:list", "Chapters") : button("market", "See the market as full cards") + button("coach", coaching() ? "Turn the coach off" : "Turn the coach on")}${
+    `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${lesson ? button("lesson:list", "Chapters") : button("market", "See the market as full cards") + button("coach", coaching() ? "Turn the coach off" : "Turn the coach on")}${button("sound", "Sound")}${
       lesson
         ? button("new", room ? "Leave the table" : "Leave the lesson")
         : room
@@ -650,14 +620,10 @@ const menuSheet = () =>
             button("timers", "Clock") +
             button("players", "Players") +
             button("device", "Play on another device") +
-            button(
-              "quiet",
-              quiet() ? "Turn the sound on" : "Turn the sound off",
-            ) +
             button("record", "Save a game record") +
             button("new", "Leave the table")
           : button("new", "New game")
-    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, T clock, U undo.</p>' : ""}${CREDITS}`,
+    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, T clock, U undo, M sound.</p>' : ""}${CREDITS}`,
   );
 function marketSheet() {
   sheet(
@@ -675,6 +641,7 @@ const chosenRules = () => {
     claimTaxesEmptyCourts: on("claimTaxesEmptyCourts"),
   };
 };
+const TITLE = `<div class="crests" aria-hidden="true">${["afghan", "british", "russian"].map((c) => `<i style="--k:var(--${c})"><img src="art/pieces/${EMBLEM[c]}.svg" alt=""></i>`).join("")}</div><h1>Pax Pamir</h1><p class="motto">Afghanistan, 1823. Whose friend are you today?</p>`;
 const KINDS = {
   person: "Person",
   bot: "Computer",
@@ -689,7 +656,7 @@ const SEATS = [
   ["Omar", "none"],
 ];
 function cover(html) {
-  $("#cover").innerHTML = `<div class="plaque">${html}</div>`;
+  $("#cover").innerHTML = `${muteHTML()}<div class="plaque">${html}</div>`;
   $("#cover").hidden = false;
 }
 function startScreen() {
@@ -699,7 +666,7 @@ function startScreen() {
   if (!online) return deviceScreen();
   const name = remembered();
   const tables = Object.entries(mySeats()).sort(([, a], [, b]) => b.at - a.at);
-  cover(`<h1>Pax Pamir</h1>
+  cover(`${TITLE}
     ${learnHTML()}
     <h2>Play online</h2>
     <form id="host"><p>Open a table, send your friends the link, and play from your own devices. The computer can fill empty seats.</p>
@@ -729,7 +696,7 @@ function learnHTML() {
 }
 function deviceScreen() {
   const saved = stored();
-  cover(`<h1>Pax Pamir</h1>
+  cover(`${TITLE}
     ${online ? "" : learnHTML()}
     ${saved ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>` : ""}
     <form id="setup"><p>Two to five players share this device.</p>
@@ -948,12 +915,11 @@ function arrive(next) {
     return tick();
   }
   const before = snapshot();
-  const oldLog = old.view.log.length;
   focus = null;
   sure = false;
   render();
-  fly(before);
-  news(oldLog);
+  happen(before, old.view);
+  news(old.view.log.length);
   if (current().mine) showNeeded();
 }
 
@@ -1008,6 +974,7 @@ function draw(el, html) {
   el.innerHTML = html;
 }
 let wasUp = false;
+let ticked = 0; // the last second that was heard
 function tick() {
   if (!room?.view) return;
   if (room.status === "playing" && $("#clock-now")) {
@@ -1025,6 +992,10 @@ function tick() {
   const { text, note, low } = chipParts(room, gain);
   draw(el, `<b>${text}</b>${note ? `<small>${note}</small>` : ""}`);
   el.classList.toggle("low", low);
+  const left = Math.ceil((clockNow(room).remaining ?? Infinity) / 1000);
+  if (low && left !== ticked && left <= 10 && view.decision.actor === seat)
+    hear("clock");
+  ticked = left;
 }
 setInterval(tick, 500);
 
@@ -1063,7 +1034,8 @@ async function openReplay() {
   }
 }
 function seek(at) {
-  const before = Math.abs(at - replay.at) === 1 ? snapshot() : new Map();
+  const before = Math.abs(at - replay.at) === 1 ? snapshot() : null;
+  const old = view;
   replay.at = Math.max(0, Math.min(replay.frames.length - 1, at));
   if (replay.at === replay.frames.length - 1) replay.playing = false;
   // Dragging must not replace the slider that is being dragged.
@@ -1076,7 +1048,7 @@ function seek(at) {
     $("#scrub").replaceWith(slider);
     slider.focus();
   }
-  fly(before);
+  if (before) happen(before, old);
 }
 const REPLAY = {
   back: () => seek(replay.at - 1),
@@ -1168,6 +1140,7 @@ const DO = {
   redo: () => (room ? send("redo") : change(redo(session, seat))),
   cancel() {
     focus = null;
+    hear("lift");
     render();
   },
   hurry() {
@@ -1265,9 +1238,11 @@ const DO = {
     }
     toast("Copied.");
   },
-  quiet() {
-    setQuiet(!quiet());
-    menuSheet();
+  sound: () => sheet(soundHTML(), view ? {} : { then: () => {} }),
+  mute() {
+    setSound({ mute: !sound().mute });
+    hear("tap");
+    drawMute();
   },
   record() {
     const { id, seats, options, view: now } = room;
@@ -1311,6 +1286,17 @@ document.addEventListener("submit", async (event) => {
 });
 document.addEventListener("input", (event) => {
   if (event.target.id === "scrub" && replay) seek(Number(event.target.value));
+  const kind = event.target.dataset.volume;
+  if (kind) {
+    // Moving either slider also ends a mute, so the other one shows its level.
+    const wasMute = sound().mute;
+    setSound({ mute: false, [kind]: Number(event.target.value) });
+    if (wasMute)
+      for (const el of document.querySelectorAll("[data-volume]"))
+        el.value = sound()[el.dataset.volume];
+    if (kind === "effects") hear("block");
+    drawMute();
+  }
 });
 document.addEventListener("change", (event) => {
   if (event.target.name === "pace")
@@ -1333,6 +1319,7 @@ document.addEventListener("click", (event) => {
     if (current().mine && current().targets.has(key)) return pick(key);
   }
   if (what) {
+    if (!/^(choose|mute|cancel)/.test(what)) hear("tap");
     const cut = what.indexOf(":");
     return cut < 0 ? DO[what]() : DO[what.slice(0, cut)](what.slice(cut + 1));
   }
@@ -1349,6 +1336,12 @@ document.addEventListener("keydown", (event) => {
     event.preventDefault();
     return pick(spot.dataset.key);
   }
+  if (
+    event.key.toLowerCase() === "m" &&
+    !event.target.closest?.("input:not([type=range]), select, textarea") &&
+    !(event.ctrlKey || event.metaKey || event.altKey)
+  )
+    return DO.mute();
   if (event.key === "Escape" && !$("#sheet").open) {
     if (focus) return DO.cancel();
     if (!$("#chat").hidden) return DO.chat();
@@ -1416,6 +1409,12 @@ document.addEventListener("contextmenu", (event) => {
   showZoom(el);
 });
 document.addEventListener("touchend", hideZoom);
+
+/** Shows on every speaker button whether the sound is on. */
+function drawMute() {
+  for (const el of document.querySelectorAll(".mute"))
+    el.outerHTML = muteHTML();
+}
 
 buildBoard($("#map"));
 tab("market");
