@@ -1046,6 +1046,14 @@ async function send(action, input = {}) {
   }
 }
 
+/** Fetches the big pictures while people gather, so that the game starts at once. */
+function unpack() {
+  for (const name of ["board", "market", "back"]) {
+    const img = new Image();
+    img.fetchPriority = "low";
+    img.src = `art/${name}.webp`;
+  }
+}
 let knownAddress = null; // where friends reached the host's computer
 /** Takes up an update from the server. */
 function arrive(next) {
@@ -1084,8 +1092,10 @@ function arrive(next) {
     if (room.status === "lobby") return location.reload();
     toast("A newer version of the game is out. Reload the page to get it.");
   }
-  if (room.status === "lobby")
+  if (room.status === "lobby") {
+    if (!old) unpack();
     return cover(lobbyHTML(room, invitation()), "lobby");
+  }
   hearChat(old);
   if (room.status === "lesson") return arriveLesson(old);
   if (lesson) {
