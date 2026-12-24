@@ -38,6 +38,10 @@ function spies(view, id) {
 const flag = (key, ui) =>
   `${ui.targets.has(key) && !ui.quiet ? " can" : ""}${ui.focus === key ? " sel" : ""}`;
 
+const tag = (x) =>
+  !x || x.bot || (x.here && !x.auto)
+    ? ""
+    : `<i class="tag">${x.auto ? "computer" : "away"}</i>`;
 export function rivalsHTML(view, ui) {
   const n = view.players.length;
   const seats = Array.from(
@@ -50,7 +54,7 @@ export function rivalsHTML(view, ui) {
       const key = `player:${p}`;
       return `<section class="rival${flag(key, ui)}${view.turn.p === p ? " turn" : ""}" data-key="${key}" data-player="${p}" style="--c:var(--${COLORS[p]})">
         <button class="who" data-do="court:${p}" aria-label="See ${esc(pl.name)}'s court">
-          ${pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b></button>
+          ${pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b>${tag(ui.seats?.[p])}</button>
         <span class="nums"><span title="Victory points"><b>${pl.vp}</b> VP</span><span title="Influence">${pl.influence} infl.</span><span title="Rupees">${rupee}${pl.rupees}</span><span title="Cards in hand"><img class="back" src="art/back.webp" alt="cards in hand">${pl.handCount}</span></span>
         <span class="minis">${
           pl.court
@@ -178,6 +182,5 @@ export function courtHTML(view, ui) {
     .join("")}</div>${end("right")}`;
 }
 export const handHTML = (view, ui) =>
-  (view.players[view.seat].hand ?? [])
-    .map((id) => cardHTML(view, id, ui))
-    .join("");
+  view.players[view.seat].hand?.map((id) => cardHTML(view, id, ui)).join("") ??
+  '<p class="unseen">Hands are not part of the replay.</p>';

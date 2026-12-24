@@ -1,16 +1,16 @@
 {
   "name": "pax-pamir",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "A fan-made digital version of Pax Pamir: Second Edition.",
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
-    "start": "node scripts/serve.js",
-    "test": "node --test tests/*.test.js",
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js",
     "simulate": "node scripts/simulate.js"
   }
 }

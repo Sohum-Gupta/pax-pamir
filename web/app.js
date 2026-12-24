@@ -1,16 +1,19 @@
-// The table. It shows one seat's view, turns clicks into the engine's choices,
-// and plays the computer seats. Rules live in ../game; nothing here decides one.
-import { randomChoice, seeded } from "../game/autoplay.js";
+// The table. It shows one seat's view and turns clicks into the engine's
+// choices. Rules live in ../game; nothing here decides one. A game is either
+// `session`, played on this device, or `room`, an online table whose server
+// runs the game and sends this seat's view after every change.
 import { CARDS, title } from "../game/data.js";
 import { actorOf, createGame } from "../game/engine.js";
 import {
   canTravel,
   load,
   play,
+  redo,
   save,
   startSession,
   undo,
 } from "../game/history.js";
+import { pickMove } from "../game/policy.js";
 import { viewFor } from "../game/view.js";
 import { buildBoard, drawBoard } from "./board.js";
 import {
@@ -28,6 +31,22 @@ import {
   plural,
   rivalsHTML,
 } from "./panels.js";
+import { api, hosted, keepSeat, listen, mySeats } from "./net.js";
+import {
+  callBack,
+  calm as stopCalling,
+  chatHTML,
+  countdown,
+  joinHTML,
+  lobbyHTML,
+  playersHTML,
+  quiet,
+  replayHTML,
+  seatLinkHTML,
+  setQuiet,
+  timersHTML,
+  toast,
+} from "./online.js";
 import { layout, press } from "./targets.js";
 
 const $ = (s) => document.querySelector(s);
@@ -37,29 +56,46 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const canHover = matchMedia("(hover: hover)");
 const narrow = matchMedia("(max-width: 999px)");
 
-let session = null;
+let session = null; // the game on this device
+let room = null; // the online table, as the server last described it
+let line = null; // { id, key, stop, up } of the online table
+let replay = null; // { frames, at, playing } while looking back
+let view = null; // what is on screen
+let online = false; // whether this page's server hosts tables
+let busy = false; // a move is on its way
+let readChat = 0; // the last message seen
 let seats = []; // { name, bot }
 let seat = 0; // whose view is on screen
 let focus = null; // the thing picked up, as a target key
 let seenLog = 0; // log lines this seat has already lived through
 let hurry = false; // rush the computer seats until a person must decide
 let timer = 0;
-const rng = seeded(Date.now());
 
 const people = () => seats.filter((x) => !x.bot).length;
+const stopped = () =>
+  room && (room.clock.paused || room.seats[seat].auto || timeIsUp());
 const current = () => {
-  const view = viewFor(session.game, seat);
-  const mine = view.decision.actor === seat;
-  return { view, mine, ...layout(view.decision, focus) };
+  const mine = !replay && view.decision.actor === seat && !stopped();
+  const decision = mine ? view.decision : { ...view.decision, choices: [] };
+  return { view, mine, ...layout(decision, focus) };
 };
+/** Takes up the newest position, or the replayed one. */
+function look() {
+  if (replay) {
+    const { view: then, log } = replay.frames[replay.at];
+    view = { ...then, seat, log: room.view.log.slice(0, log) };
+  } else view = room ? room.view : viewFor(session.game, seat);
+}
+const travel = () => (room ? room.travel : canTravel(session, seat));
 
 // ---------------------------------------------------------------- Drawing
 
 function render() {
-  const { view, mine, targets, buttons } = current();
+  look();
+  const { mine, targets, buttons } = current();
   const main = mine && view.decision.type === "main";
   // On an ordinary turn nearly everything can be picked, so nothing glows.
-  const ui = { targets, buttons, focus, main, quiet: main };
+  const ui = { targets, buttons, focus, main, quiet: main, seats: room?.seats };
   $("#rivals").innerHTML = rivalsHTML(view, ui);
   $("#dominance").innerHTML = dominanceHTML(view);
   $("#market").innerHTML = marketHTML(view, ui);
@@ -68,7 +104,11 @@ function render() {
   $("#court").innerHTML = courtHTML(view, ui);
   $("#hand").innerHTML = handHTML(view, ui);
   $("#hand").classList.toggle("many", view.players[seat].handCount > 3);
-  $("#prompt").innerHTML = promptHTML(view, mine, main, buttons);
+  $("#prompt").innerHTML = replay
+    ? replayHTML(replay, view)
+    : promptHTML(mine, main, buttons);
+  $("#app").classList.toggle("replaying", !!replay);
+  tick();
   $("#shelf").style.setProperty("--me", `var(--${COLORS[seat]})`);
   $("#app").dataset.color = COLORS[seat];
 }
@@ -76,19 +116,32 @@ function render() {
 const button = (what, label, cls = "", off = false) =>
   `<button class="btn ${cls}" data-do="${what}" ${off ? "disabled" : ""}>${label}</button>`;
 
-function promptHTML(view, mine, main, choices) {
+function promptHTML(mine, main, choices) {
   const log = `Log${main && view.log.length > seenLog ? ` <small>${view.log.length - seenLog} new</small>` : ""}`;
+  const { undo: back, redo: forth } = travel();
+  const unread = room?.chat.filter((m) => m.id > readChat).length;
   const menu =
     (mine && !focus
-      ? button("undo", "Undo", "", !canTravel(session, seat).undo)
+      ? button("undo", "Undo", "", !back) +
+        (forth ? button("redo", "Redo") : "")
       : "") +
     button("log", log) +
+    (room
+      ? button("chat", `Chat${unread ? ` <small>${unread} new</small>` : ""}`)
+      : "") +
     button("menu", "Menu");
+  const clock = room ? '<span id="clock" title="Time left"></span>' : "";
   if (view.phase === "over")
     return `<span class="say"><b>${esc(view.log.at(-1).text)}</b></span>${button("result", "See the scores", "go")}${menu}`;
+  if (room?.clock.paused)
+    return `<span class="say"><b>The table is paused.</b> ${room.host ? "Resume it when everybody is ready." : "The host can resume it."}</span>${room.host ? button("timer:resume", "Resume", "go") : ""}${menu}`;
+  if (room?.seats[seat].auto)
+    return `<span class="say"><b>The computer is playing for you.</b> ${esc(view.log.at(-1)?.text ?? "")}</span>${button(`auto:${seat}:off`, "Take your seat back", "go")}${menu}`;
+  if (room && timeIsUp())
+    return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${room.host ? button("timers", "Clock") : ""}${menu}`;
   if (!mine) {
     const last = view.log.at(-1)?.text ?? "";
-    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(last)}</span>${button("hurry", "Skip ahead")}${menu}`;
+    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(last)}</span>${clock}${room ? "" : button("hurry", "Skip ahead")}${menu}`;
   }
   const text = focus
     ? focusText(view, main, choices)
@@ -99,7 +152,7 @@ function promptHTML(view, mine, main, choices) {
   const pips = main
     ? `<span class="pips" title="Cards of the favored suit act for free"><i class="word">Favored</i><img src="art/pieces/suit_${view.favored}.svg" alt="${view.favored}"></span><span class="pips" title="${plural(view.turn.actions, "action")} left"><i class="word">Actions</i>${[0, 1].map((i) => `<i class="dot ${i < view.turn.actions ? "on" : ""}"></i>`).join("")}</span>`
     : "";
-  return `<span class="say">${text}</span>${focus ? "" : pips}${main && !focus ? menu + shown : shown + (focus ? viewButton() + button("cancel", "Cancel") : menu)}`;
+  return `<span class="say">${text}</span>${clock}${focus ? "" : pips}${main && !focus ? menu + shown : shown + (focus ? viewButton() + button("cancel", "Cancel") : menu)}`;
 }
 const viewButton = () =>
   !canHover.matches && focus.startsWith("card:")
@@ -168,22 +221,27 @@ function change(next) {
   session = next;
   focus = null;
   store();
-  const over = session.game.phase === "over";
   render();
   fly(before);
-  const checks = session.game.log.slice(oldLog).filter((l) => l.check);
-  if (checks.length) return showCheck(checks, oldLog);
-  if (over) return showResult();
+  news(oldLog);
+}
+/** Shows a Dominance Check or the result, if one just happened. */
+function news(oldLog) {
+  const checks = view.log.slice(oldLog).filter((l) => l.check);
+  if (checks.length) return showCheck(checks);
+  if (view.phase === "over") return showResult();
   advance();
 }
 
+/** On this device: computer seats move, and people pass the device around. */
 function advance() {
   clearTimeout(timer);
+  if (room) return;
   const actor = actorOf(session.game);
   if (actor === null) return;
   if (seats[actor].bot) {
     timer = setTimeout(
-      () => change(play(session, actor, randomChoice(session.game, rng))),
+      () => change(play(session, actor, pickMove(session.game))),
       hurry ? 0 : BOT_DELAY,
     );
     return;
@@ -198,14 +256,15 @@ function advance() {
 }
 
 const choose = (id) => {
-  if (id === "end") seenLog = session.game.log.length;
+  if (id === "end") seenLog = view.log.length;
+  if (room) return send("move", { choice: id });
   change(play(session, seat, id));
 };
 
 /** On a phone, open the tab that holds what has to be clicked next. */
 function showNeeded() {
   if (!narrow.matches) return;
-  const { view, targets } = current();
+  const { targets } = current();
   if (view.decision.type === "main") return;
   const has = (ids) => ids.some((id) => targets.has(`card:${id}`));
   if (has(view.players[seat].court.map((x) => x.card))) tab("court");
@@ -218,7 +277,8 @@ function showNeeded() {
 }
 
 function pick(key) {
-  const { view, mine } = current();
+  if (busy) return;
+  const { mine } = current();
   const act = mine && press(view.decision, key, focus);
   if (!act) return;
   if (act.choose) return choose(act.choose);
@@ -245,7 +305,7 @@ function snapshot() {
 }
 /** Sends cards that changed hands across the table. */
 function fly(before) {
-  const buyer = session.game.log.findLast((l) => l.price !== undefined);
+  const buyer = view.log.findLast((l) => l.price !== undefined);
   for (const [key, was] of before) {
     const id = Number(key.slice(5));
     let el = $(`#app [data-key="${key}"]`);
@@ -304,12 +364,12 @@ function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
 $("#sheet").addEventListener("close", () => {
   const next = afterSheet;
   afterSheet = null;
-  if (session) next?.();
+  if (view) next?.();
 });
 
 const standings = (rows) => `<table>${rows.join("")}</table>`;
 const seatName = (p) =>
-  `<i class="chip" style="--c:var(--${COLORS[p]})"></i>${esc(session.game.players[p].name)}`;
+  `<i class="chip" style="--c:var(--${COLORS[p]})"></i>${esc(view.players[p].name)}`;
 function showCheck(lines) {
   const html = lines
     .map(({ check }) => {
@@ -325,29 +385,34 @@ function showCheck(lines) {
     .join("");
   sheet(html, {
     close: "Continue",
-    then: () => (session.game.phase === "over" ? showResult() : advance()),
+    then: () => (view.phase === "over" ? showResult() : advance()),
   });
 }
 function showResult() {
-  const { players, result } = session.game;
+  const { players, result } = room ? room.view : view;
   const names = result.winners.map((p) => players[p].name).join(" and ");
   const order = players
     .map((_, p) => p)
     .sort((a, b) => players[b].vp - players[a].vp);
   sheet(
     `<h2>${esc(names)} ${result.winners.length > 1 ? "share the win" : "wins"}</h2><p>${result.reason === "lead" ? "A lead of 4 points ends the game at once." : "The last Dominance Check ended the game."}</p>${standings(order.map((p) => `<tr><th>${seatName(p)}</th><td><b>${players[p].vp}</b> points</td></tr>`))}`,
-    { then: () => {}, extra: button("new", "New game") },
+    {
+      then: () => {},
+      extra:
+        (room ? button("replay", "Watch the replay") : "") +
+        button("new", room ? "Leave the table" : "New game"),
+    },
   );
 }
 function passTo(actor) {
-  const { players } = session.game;
+  look();
+  const { players } = view;
   $("#app").hidden = true;
   cover(
     `<h1>Pass to ${esc(players[actor].name)}</h1><p>${esc(players[actor].name)} has a decision to make. Hands stay hidden until you continue.</p>${button(`take:${actor}`, `I am ${esc(players[actor].name)}`, "go")}`,
   );
 }
 function courtSheet(p) {
-  const view = viewFor(session.game, seat);
   const pl = view.players[p];
   const ui = { targets: new Map(), focus: null };
   sheet(
@@ -358,7 +423,7 @@ const cardSheet = (id) =>
   sheet(`<img class="big" src="${face(id)}" alt="${esc(CARDS[id].name)}">`);
 const logSheet = () =>
   sheet(
-    `<h2>Log</h2><ol class="log">${session.game.log
+    `<h2>Log</h2><ol class="log">${view.log
       .map(
         (l, i) =>
           `<li class="${l.start ? "start" : ""}${i >= seenLog ? " fresh" : ""}"${l.p === undefined ? "" : ` style="--c:var(--${COLORS[l.p]})"`}>${esc(l.text)}</li>`,
@@ -369,10 +434,22 @@ const logSheet = () =>
 const CREDITS = `<p class="small">Pax Pamir: Second Edition is designed by Cole Wehrle and published by Wehrlegig Games. Its art, card text and board are used and adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>, with files prepared by the <a href="https://www.rally-the-troops.com/pax-pamir/">Rally the Troops</a> module and the <a href="https://github.com/Matthieuhakim/custom-pax-pamir">Pax Pamir card maker</a>. The table's art stays under that license. Non-commercial fan project, not affiliated with or endorsed by the publisher.</p>`;
 const menuSheet = () =>
   sheet(
-    `<h2>Menu</h2><div class="acts">${button("market", "See the market as full cards")}${button("new", "New game")}</div>${CREDITS}`,
+    `<h2>Menu</h2><div class="acts">${button("market", "See the market as full cards")}${
+      room
+        ? button("replay", "Replay the game") +
+          button("timers", "Clock") +
+          button("players", "Players") +
+          button("device", "Play on another device") +
+          button(
+            "quiet",
+            quiet() ? "Turn the sound on" : "Turn the sound off",
+          ) +
+          button("record", "Save a game record") +
+          button("new", "Leave the table")
+        : button("new", "New game")
+    }</div>${room ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, U undo.</p>' : ""}${CREDITS}`,
   );
 function marketSheet() {
-  const view = viewFor(session.game, seat);
   sheet(
     `<h2>Market</h2><div class="stalls">${marketHTML(view, { targets: new Map(), buttons: [], focus: null }, true)}</div>`,
   );
@@ -394,11 +471,36 @@ function cover(html) {
 }
 function startScreen() {
   clearTimeout(timer);
+  leave();
   $("#app").hidden = true;
+  if (!online) return deviceScreen();
+  const name = remembered();
+  const tables = Object.entries(mySeats()).sort(([, a], [, b]) => b.at - a.at);
+  cover(`<h1>Pax Pamir</h1>
+    <h2>Play online</h2>
+    <form id="host"><p>Open a table, send your friends the link, and play from your own devices. The computer can fill empty seats.</p>
+    <div class="seat"><input id="myname" aria-label="Your name" placeholder="Your name" maxlength="14" required autocomplete="nickname" value="${esc(name)}"><button class="btn go">Open a table</button></div>
+    <p id="oops" role="alert"></p></form>
+    ${
+      tables.length
+        ? `<h2>Your tables</h2>${tables
+            .slice(0, 6)
+            .map(
+              ([id, x]) =>
+                `<div class="seat"><b>${esc(x.title ?? "Waiting to start")}</b><span class="note">${new Date(x.at).toLocaleDateString()}</span>${button(`table:${id}`, "Open")}${button(`forget:${id}`, "Forget")}</div>`,
+            )
+            .join("")}`
+        : ""
+    }
+    <h2>Play on this device</h2>
+    <div class="acts">${stored() ? button("resume", "Continue your game") : ""}${button("local", "Set up a game here")}</div>
+    ${CREDITS}`);
+}
+function deviceScreen() {
   const saved = stored();
   cover(`<h1>Pax Pamir</h1>
     ${saved ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>` : ""}
-    <form id="setup"><p>Two to five players share this device. Computer players make random legal moves, so they are for trying the table out.</p>
+    <form id="setup"><p>Two to five players share this device. The computer plays like a sensible beginner.</p>
     ${SEATS.map(
       ([name, kind], i) =>
         `<div class="seat"><i class="chip" style="--c:var(--${COLORS[i]})"></i><input id="name${i}" aria-label="Name of player ${i + 1}" maxlength="14" value="${name}"><select id="kind${i}" aria-label="Who plays seat ${i + 1}">${Object.entries(
@@ -410,10 +512,9 @@ function startScreen() {
           )
           .join("")}</select></div>`,
     ).join("")}
-    <p id="oops" role="alert"></p><button class="btn ${saved ? "" : "go"}">Start a new game</button></form>${CREDITS}`);
+    <p id="oops" role="alert"></p><div class="acts"><button class="btn ${saved ? "" : "go"}">Start a new game</button>${online ? button("home", "Back") : ""}</div></form>${CREDITS}`);
 }
-function begin(event) {
-  event.preventDefault();
+function begin() {
   const list = SEATS.map(([fallback], i) => ({
     name: $(`#name${i}`).value.trim() || fallback,
     kind: $(`#kind${i}`).value,
@@ -422,6 +523,7 @@ function begin(event) {
     $("#oops").textContent = "Pick at least two players, one of them a person.";
     return;
   }
+  leave();
   seats = list.map(({ name, kind }) => ({ name, bot: kind === "bot" }));
   session = startSession(createGame(seats.map((x) => x.name)));
   seat = seats.findIndex((x) => !x.bot);
@@ -430,6 +532,7 @@ function begin(event) {
 }
 function open() {
   $("#cover").hidden = true;
+  $("#cover").innerHTML = "";
   $("#app").hidden = false;
   focus = null;
   store();
@@ -457,6 +560,285 @@ function stored() {
   }
 }
 
+// ---------------------------------------------------------------- Online tables
+
+const NAME = "pax-pamir-name";
+const remembered = () => {
+  try {
+    return localStorage.getItem(NAME) ?? "";
+  } catch {
+    return "";
+  }
+};
+function remember(name) {
+  try {
+    localStorage.setItem(NAME, name);
+  } catch {
+    // They will have to type it again.
+  }
+}
+const linkTo = (hash) => `${location.origin}${location.pathname}#${hash}`;
+const showHash = (hash) =>
+  history.replaceState(null, "", hash ? `#${hash}` : location.pathname);
+
+function leave() {
+  line?.stop();
+  line = null;
+  room = null;
+  replay = null;
+  session = null;
+  view = null;
+  busy = false;
+  stopCalling();
+  $("#chat").hidden = true;
+  $("#offline").hidden = true;
+}
+/** Sits down at a table this browser has the key for. */
+function sit(id, key) {
+  leave();
+  showHash(`table=${id}`);
+  $("#app").hidden = true;
+  cover("<h1>Pax Pamir</h1><p>Finding your table.</p>");
+  line = { id, key, up: true };
+  line.stop = listen(id, key, {
+    onRoom: arrive,
+    onLine(up) {
+      $("#offline").hidden = up;
+    },
+    onGone(why) {
+      keepSeat(id, null);
+      showHash("");
+      startScreen();
+      toast(why, { bad: true });
+    },
+  });
+}
+/** Sends a request about this table and takes up the answer. */
+async function send(action, input = {}) {
+  const from = line;
+  const isMove = ["move", "undo", "redo"].includes(action);
+  if (isMove) {
+    if (busy) return;
+    busy = true;
+  }
+  try {
+    const answer = await api(`rooms/${from.id}/${action}`, {
+      key: from.key,
+      body: { move: room.move, ...input },
+    });
+    if (from === line && !answer.left) arrive(answer);
+    return true;
+  } catch (error) {
+    if (from === line) toast(error.message, { bad: true });
+  } finally {
+    if (isMove) busy = false;
+  }
+}
+
+/** Takes up an update from the server. */
+function arrive(next) {
+  if (!line || next.id !== line.id || next.revision < (room?.revision ?? 0))
+    return;
+  const old = room;
+  room = { ...next, received: Date.now() };
+  seat = room.me;
+  const title = room.seats.map((x) => x.name).join(", ");
+  if (!old || title !== old.seats.map((x) => x.name).join(", "))
+    keepSeat(room.id, { key: line.key, title });
+  for (const { text } of old
+    ? room.notices.filter((n) => n.at > (old.notices.at(-1)?.at ?? 0))
+    : [])
+    toast(text);
+  if (room.status === "lobby") {
+    const { invite } = mySeats()[room.id] ?? {};
+    return cover(
+      lobbyHTML(room, invite && linkTo(`join=${room.id}.${invite}`)),
+    );
+  }
+  hearChat(old);
+  const moved = !old?.view || old.move !== room.move;
+  const ready = (r) =>
+    r?.view?.decision.actor === r?.me && !r.seats[r.me].auto && !r.clock.paused;
+  if (ready(room) && !(old?.view && ready(old))) callBack();
+  if (!ready(room)) stopCalling();
+  if (replay) return;
+  if (!old?.view) {
+    view = room.view;
+    // Everything before this visit counts as seen.
+    seenLog = view.log.length;
+    focus = null;
+    $("#cover").hidden = true;
+    $("#cover").innerHTML = "";
+    $("#app").hidden = false;
+    render();
+    if (view.phase === "over") return showResult();
+    return showNeeded();
+  }
+  if (!moved) {
+    // Chat and the like must not disturb what the player is pointing at.
+    const table = ({ status, seats, travel, clock }) =>
+      JSON.stringify([status, seats, travel, clock.paused, clock.config]);
+    if (table(old) !== table(room)) render();
+    return tick();
+  }
+  const before = snapshot();
+  const oldLog = old.view.log.length;
+  focus = null;
+  render();
+  fly(before);
+  news(oldLog);
+  if (current().mine) showNeeded();
+}
+
+const leftNow = () =>
+  room?.clock.remaining == null
+    ? null
+    : room.clock.remaining -
+      (room.clock.paused ? 0 : Date.now() - room.received);
+const timeIsUp = () =>
+  room.clock.config.expiry !== "overtime" && (leftNow() ?? 1) <= 0;
+let wasUp = false;
+function tick() {
+  if (!room?.view || replay) return;
+  if (timeIsUp() !== wasUp) {
+    wasUp = !wasUp;
+    return render();
+  }
+  const el = $("#clock");
+  const left = leftNow();
+  if (!el || left === null) return;
+  el.textContent = countdown(left);
+  el.classList.toggle("low", left < 30_000);
+}
+setInterval(tick, 500);
+
+function hearChat(old) {
+  const last = room.chat.at(-1)?.id ?? 0;
+  if (!old?.view) readChat = last;
+  const open = !$("#chat").hidden;
+  const fresh = room.chat.filter((m) => m.id > readChat && m.seat !== seat);
+  if (open || !fresh.length) readChat = last;
+  if (old?.view && last !== (old.chat.at(-1)?.id ?? 0)) {
+    if (open) drawChat();
+    else {
+      const { seat: from, text } = room.chat.at(-1);
+      if (from !== seat) toast(`${room.seats[from].name}: ${text}`);
+      if (!replay) render();
+    }
+  }
+}
+function drawChat() {
+  const list = $("#chat ol");
+  list.innerHTML = chatHTML(room);
+  list.scrollTop = list.scrollHeight;
+}
+
+async function openReplay() {
+  try {
+    const { frames } = await api(`rooms/${line.id}/replay`, { key: line.key });
+    if (!frames.length || !room) return;
+    replay = { frames, at: 0, playing: false };
+    afterSheet = null;
+    $("#sheet").close();
+    focus = null;
+    render();
+  } catch (error) {
+    toast(error.message, { bad: true });
+  }
+}
+function seek(at) {
+  const before = Math.abs(at - replay.at) === 1 ? snapshot() : new Map();
+  replay.at = Math.max(0, Math.min(replay.frames.length - 1, at));
+  if (replay.at === replay.frames.length - 1) replay.playing = false;
+  // Dragging must not replace the slider that is being dragged.
+  const slider = $("#scrub");
+  const held = document.activeElement === slider;
+  render();
+  if (held) {
+    slider.value = replay.at;
+    slider.max = replay.frames.length - 1;
+    $("#scrub").replaceWith(slider);
+    slider.focus();
+  }
+  fly(before);
+}
+const REPLAY = {
+  back: () => seek(replay.at - 1),
+  next: () => seek(replay.at + 1),
+  play() {
+    replay.playing = !replay.playing;
+    render();
+    const run = () => {
+      if (!replay?.playing) return;
+      seek(replay.at + 1);
+      timer = setTimeout(run, 1400);
+    };
+    clearTimeout(timer);
+    if (replay.playing) timer = setTimeout(run, 300);
+  },
+  leave() {
+    clearTimeout(timer);
+    replay = null;
+    render();
+  },
+};
+
+const FORMS = {
+  setup: begin,
+  async host(form) {
+    const name = form.querySelector("#myname").value.trim();
+    remember(name);
+    const made = await api("rooms", { body: { name } });
+    keepSeat(made.room.id, { key: made.key, invite: made.invite });
+    sit(made.room.id, made.key);
+  },
+  async join(form) {
+    const name = form.querySelector("#myname").value.trim();
+    remember(name);
+    const { id, invite } = invited;
+    const { key } = await api(`rooms/${id}/join`, { body: { name, invite } });
+    keepSeat(id, { key });
+    sit(id, key);
+  },
+  async timer(form) {
+    const data = Object.fromEntries(new FormData(form));
+    const config = {
+      turn: Number(data.turn),
+      bank: Number(data.bank),
+      increment: Number(data.increment),
+      expiry: data.expiry,
+    };
+    if (await send("timer", { op: "set", config })) $("#sheet").close();
+  },
+  async say(form) {
+    const field = form.querySelector("input");
+    const text = field.value.trim();
+    if (text && (await send("chat", { text }))) field.value = "";
+  },
+};
+let invited = null; // { id, invite } from the link that was opened
+
+/** Opens whatever the address points at. */
+function route() {
+  const [, what, rest] = location.hash.match(/^#(\w+)=([\w.-]+)$/) ?? [];
+  const [id, secret] = (rest ?? "").split(".");
+  if (!online || !what) return startScreen();
+  const kept = mySeats()[id];
+  if (what === "seat" && secret) {
+    keepSeat(id, { key: secret });
+    return sit(id, secret);
+  }
+  if (kept) return sit(id, kept.key);
+  if (what === "join" && secret) {
+    leave();
+    invited = { id, invite: secret };
+    $("#app").hidden = true;
+    return cover(joinHTML(remembered()));
+  }
+  showHash("");
+  startScreen();
+}
+
 // ---------------------------------------------------------------- Input
 
 function tab(name) {
@@ -468,7 +850,8 @@ function tab(name) {
 const DO = {
   choose,
   tab,
-  undo: () => change(undo(session, seat)),
+  undo: () => (room ? send("undo") : change(undo(session, seat))),
+  redo: () => (room ? send("redo") : change(redo(session, seat))),
   cancel() {
     focus = null;
     render();
@@ -491,16 +874,111 @@ const DO = {
   new() {
     afterSheet = null;
     $("#sheet").close();
+    showHash("");
     startScreen();
   },
+  home() {
+    showHash("");
+    startScreen();
+  },
+  local: deviceScreen,
+  table: (id) => sit(id, mySeats()[id].key),
+  forget(id) {
+    keepSeat(id, null);
+    startScreen();
+  },
+  bot: () => send("bot"),
+  start: () => send("start"),
+  async remove(p) {
+    const own = Number(p) === seat;
+    if (own) line.stop();
+    if ((await send("remove", { seat: Number(p) })) && own) {
+      keepSeat(line.id, null);
+      DO.home();
+    }
+  },
+  timers: () => sheet(timersHTML(room), { then: () => {} }),
+  async timer(rest) {
+    const [op, seconds] = rest.split(":");
+    await send("timer", { op, seconds: Number(seconds) || undefined });
+    if ($("#sheet").open) $("#sheet").close();
+  },
+  players: () => sheet(playersHTML(room)),
+  async auto(rest) {
+    const [p, on] = rest.split(":");
+    await send("auto", { seat: Number(p), on: on === "on" });
+    if ($("#sheet").open) $("#sheet").close();
+  },
+  device: () => sheet(seatLinkHTML(linkTo(`seat=${line.id}.${line.key}`))),
+  async copy(id) {
+    const field = $(`#${id}`);
+    field.select();
+    try {
+      await navigator.clipboard.writeText(field.value);
+    } catch {
+      // Pages opened over plain Wi-Fi may only copy the old way.
+      document.execCommand("copy");
+    }
+    toast("Copied.");
+  },
+  quiet() {
+    setQuiet(!quiet());
+    menuSheet();
+  },
+  record() {
+    const { id, seats, options, view: now } = room;
+    const data = { table: id, seats, options, position: now };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 1)], { type: "application/json" }),
+    );
+    a.download = `pax-pamir-${id}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  chat() {
+    const box = $("#chat");
+    box.hidden = !box.hidden;
+    if (!box.hidden) {
+      readChat = room.chat.at(-1)?.id ?? 0;
+      drawChat();
+      box.querySelector("input").focus();
+    }
+    if (!replay) render();
+  },
+  replay: (what) => (what ? REPLAY[what]() : openReplay()),
   resume() {
+    leave();
     ({ session, seats, seat, seenLog } = stored());
     if (people() > 1 && !seats[actorOf(session.game)].bot)
       return passTo(actorOf(session.game));
     open();
   },
 };
-document.addEventListener("submit", begin);
+document.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await FORMS[event.target.id]?.(event.target);
+  } catch (error) {
+    const oops = event.target.querySelector('[role="alert"]');
+    if (oops) oops.textContent = error.message;
+    else toast(error.message, { bad: true });
+  }
+});
+document.addEventListener("input", (event) => {
+  if (event.target.id === "scrub" && replay) seek(Number(event.target.value));
+});
+document.addEventListener("change", (event) => {
+  if (!event.target.dataset.option) return;
+  const on = (key) => $(`[data-option="${key}"]`).checked;
+  send("options", {
+    options: {
+      openHands: on("openHands"),
+      spyTrack: on("spyTrack") ? "online" : "rulebook",
+      claimTaxesEmptyCourts: on("claimTaxesEmptyCourts"),
+    },
+  });
+});
 document.addEventListener("click", (event) => {
   clearTimeout(hoverTimer);
   hideZoom();
@@ -516,11 +994,39 @@ document.addEventListener("click", (event) => {
     const cut = what.indexOf(":");
     return cut < 0 ? DO[what]() : DO[what.slice(0, cut)](what.slice(cut + 1));
   }
-  if (el.closest("#sheet")) return;
+  if (el.closest("#sheet") || busy) return;
   pick(el.dataset.key);
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && focus && !$("#sheet").open) DO.cancel();
+  if (event.key === "Escape" && !$("#sheet").open) {
+    if (focus) return DO.cancel();
+    if (!$("#chat").hidden) return DO.chat();
+  }
+  if (
+    !view ||
+    $("#app").hidden ||
+    $("#sheet").open ||
+    event.target.closest("input, select, textarea") ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.altKey
+  )
+    return;
+  const key = event.key.toLowerCase();
+  if (replay) {
+    if (key === "arrowleft") REPLAY.back();
+    if (key === "arrowright") REPLAY.next();
+    if (key === "r") REPLAY.leave();
+    return;
+  }
+  if (key === "l") logSheet();
+  if (key === "u" && current().mine && travel().undo) DO.undo();
+  if (!room) return;
+  if (key === "c") {
+    event.preventDefault();
+    DO.chat();
+  }
+  if (key === "r") openReplay();
 });
 
 // ---- The full card, beside whatever the pointer rests on
@@ -561,4 +1067,6 @@ document.addEventListener("touchend", hideZoom);
 
 buildBoard($("#map"));
 tab("market");
-startScreen();
+window.addEventListener("hashchange", route);
+online = await hosted();
+route();

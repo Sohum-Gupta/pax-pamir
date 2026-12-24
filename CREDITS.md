@@ -28,7 +28,8 @@ with help from:
 
 - [Arcs Online](https://github.com/farazmsiddiqi/arcs-online) (MIT), whose
   engine design this one follows: a stack of unfinished tasks, choices offered
-  by the engine, and conservation checks after every move.
+  by the engine, and conservation checks after every move. The online tables
+  follow it too: invitation links, saved seats, turn clocks and the replay.
 - The [Rally the Troops module](https://github.com/tmpillbox/rtt-pax-pamir)
   (CC BY-NC-SA 4.0) and the
   [Board Game Arena version](https://github.com/FransBongers/bga-pax-pamir)
