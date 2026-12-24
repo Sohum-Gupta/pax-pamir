@@ -24,7 +24,7 @@ import {
 } from "../game/lesson.js";
 import { pickMove } from "../game/policy.js";
 import { viewFor } from "../game/view.js";
-import { buildBoard, drawBoard } from "./board.js";
+import { buildBoard, drawBoard, strike } from "./board.js";
 import {
   COLORS,
   EMBLEM,
@@ -86,6 +86,7 @@ import { GUIDE, explain } from "./words.js";
 const $ = (s) => document.querySelector(s);
 const STORE = "pax-pamir-table";
 const BOT_DELAY = 800;
+const REVEAL_DELAY = 1900; // a rival's played card is held up for everybody
 const canHover = matchMedia("(hover: hover)");
 const narrow = matchMedia("(max-width: 999px)");
 
@@ -94,6 +95,7 @@ let room = null; // the online table, as the server last described it
 let line = null; // { id, key, stop, up } of the online table
 let replay = null; // { frames, at, playing } while looking back
 let view = null; // what is on screen
+let since = 0; // how long the log was before the last move
 let online = false; // whether this page's server hosts tables
 let busy = false; // a move is on its way
 let readChat = 0; // the last message seen
@@ -101,6 +103,7 @@ let seats = []; // { name, bot }
 let seat = 0; // whose view is on screen
 let focus = null; // the thing picked up, as a target key
 let seenLog = 0; // log lines this seat has already lived through
+let held = false; // whether a rival's card is being held up
 let hurry = false; // rush the computer seats until a person must decide
 let timer = 0;
 let sure = false; // "End turn early" was pressed once already
@@ -121,6 +124,7 @@ const current = () => {
 };
 /** Takes up the newest position, or the replayed one. */
 function look() {
+  const had = view?.log.length ?? 0;
   if (lesson) {
     shown = lessonView(lesson);
     view = shown.view;
@@ -128,6 +132,15 @@ function look() {
     const { view: then, log } = replay.frames[replay.at];
     view = { ...then, seat, log: room.view.log.slice(0, log) };
   } else view = room ? room.view : viewFor(session.game, seat);
+  if (view.log.length !== had) since = had;
+}
+/** What the last move did, in the log's words. */
+function lately() {
+  const told = view.log
+    .slice(since)
+    .filter((l) => !l.drawn && !/ ends the turn\.$|'s turn\.$/.test(l.text))
+    .slice(0, 3);
+  return (told.length ? told : view.log.slice(-1)).map((l) => l.text).join(" ");
 }
 const travel = () =>
   lesson
@@ -178,6 +191,8 @@ function render() {
       ? replayHTML(replay, view)
       : promptHTML(mine, main, buttons) + coachHTML();
   $("#app").classList.toggle("learning", !!lesson);
+  // While something on the table has to be picked, the rest steps back.
+  $("#app").classList.toggle("aim", mine && !main && targets.size > 0);
   pointAt(lesson && !focus ? shown.step?.point : []);
   $("#app").classList.toggle("replaying", !!replay);
   tick();
@@ -194,10 +209,9 @@ const freshPieces = () =>
       .map((l) => l.piece),
   );
 
-const chatLabel = () => {
-  const unread = room.chat.filter((m) => m.id > readChat).length;
-  return `Chat${unread ? ` <small>${unread} new</small>` : ""}`;
-};
+const unread = () => room.chat.filter((m) => m.id > readChat).length;
+const chatLabel = () =>
+  `Chat${unread() ? ` <small>${unread()} new</small>` : ""}`;
 function coachHTML() {
   if (replay || (room && stopped())) return "";
   const tip = coachSays(view, focus, seenLog);
@@ -207,18 +221,50 @@ function coachHTML() {
 }
 const button = (what, label, cls = "", off = false) =>
   `<button class="btn ${cls}" data-do="${what}" ${off ? "disabled" : ""}>${label}</button>`;
+/** A standing button of the prompt. Phones show its picture instead of the word. */
+const TOOLS = {
+  undo: ["Undo", "M9 6 4 11l5 5M4 11h10a5.5 5.5 0 0 1 0 11h-3"],
+  redo: ["Redo", "m15 6 5 5-5 5M20 11H10a5.5 5.5 0 0 0 0 11h3"],
+  log: ["Log", "M5 6h14M5 12h14M5 18h9"],
+  chat: ["Chat", "M4 5h16v11H11l-5 4v-4H4z"],
+  menu: ["Menu", "M4 7h16M4 12h16M4 17h16"],
+};
+const tool = (what, n = 0, off = false) => {
+  const [word, path] = TOOLS[what];
+  return `<button class="btn tool" data-do="${what}" title="${word}" ${off ? "disabled" : ""}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${word}</span>${n ? ` <small>${n}<i> new</i></small>` : ""}</button>`;
+};
+
+/** What to click, for a choice that is made on the table itself. */
+function howTo(targets) {
+  const kinds = [...new Set([...targets.keys()].map((k) => k.split(":")[0]))];
+  if (!kinds.length) return "";
+  const what = { region: "region", border: "border", piece: "piece" };
+  what.card = "card";
+  what.player = "rival";
+  const name = kinds.length === 1 && what[kinds[0]];
+  return `${canHover.matches ? "Click" : "Tap"} ${name ? `a glowing ${name}` : "anything that glows"}.`;
+}
+/** The engine's question, with a word on how to answer it. */
+function ask(decision, targets) {
+  if (decision.type === "main") return esc(decision.title);
+  const title = esc(decision.title).replace(/([^.?!])$/, "$1.");
+  const how =
+    decision.type === "loyalty"
+      ? "You score when it dominates. You can switch later."
+      : howTo(targets);
+  return `<b>${title}</b> ${how}`;
+}
 
 function promptHTML(mine, main, choices) {
-  const log = `Log${main && view.log.length > seenLog ? ` <small>${view.log.length - seenLog} new</small>` : ""}`;
+  const news = main ? Math.max(0, view.log.length - seenLog) : 0;
   const { undo: back, redo: forth } = travel();
   const menu =
     (mine && !focus
-      ? button("undo", "Undo", "", !back) +
-        (forth ? button("redo", "Redo") : "")
+      ? tool("undo", 0, !back) + (forth ? tool("redo") : "")
       : "") +
-    button("log", log) +
-    (room ? button("chat", chatLabel()) : "") +
-    button("menu", "Menu") +
+    tool("log", news) +
+    (room ? tool("chat", unread()) : "") +
+    tool("menu") +
     muteHTML();
   const clock = room
     ? '<button type="button" id="clock" data-do="timers" title="Clock"></button>'
@@ -232,8 +278,7 @@ function promptHTML(mine, main, choices) {
   if (room && timeIsUp())
     return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${clock}${menu}`;
   if (!mine) {
-    const last = view.log.at(-1)?.text ?? "";
-    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(last)}</span>${clock}${room ? "" : button("hurry", "Skip ahead")}${menu}`;
+    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(lately())}</span>${clock}${room ? "" : button("hurry", "Skip ahead")}${menu}`;
   }
   const text = focus
     ? focusText(view, main, choices)
@@ -241,7 +286,7 @@ function promptHTML(mine, main, choices) {
       ? narrow.matches
         ? "<b>Your turn.</b> Pick any card."
         : "<b>Your turn.</b> Pick a card in the market, your hand or your court."
-      : esc(view.decision.title);
+      : ask(view.decision, current().targets);
   const shown = choices.map((c) => choiceButton(c, view)).join("");
   const pips = main
     ? `<span class="pips" title="Cards of the favored suit act for free"><i class="word">Favored</i><img src="art/pieces/suit_${view.favored}.svg" alt="${view.favored}"></span><span class="pips" title="${plural(view.turn.actions, "action")} left"><i class="word">Actions</i>${[0, 1].map((i) => `<i class="dot ${i < view.turn.actions ? "on" : ""}"></i>`).join("")}</span>`
@@ -329,12 +374,23 @@ function change(next) {
 /** Lets a change be seen and heard. */
 function happen(before, old, rushed = false) {
   animate(before, old, view);
+  const lines = view.log.slice(old.log.length);
+  held = !!before && lines.some((l) => l.side && l.p !== seat);
   if (rushed) return;
+  lines
+    .filter((l) => l.piece && l.from && !l.to && / removes /.test(l.text))
+    .forEach((l) => strike($("#map"), l.from));
   soundsFor(old, view).forEach((name, i) => hear(name, i * 0.14));
   const now = view.turn.p;
   if (now !== old.turn.p && now === seat && view.phase !== "over" && !lesson) {
     banner("Your turn");
     if (!room) hear("turn", 0.35);
+  }
+  // Who dominates decides how the next check scores. A check tells it itself.
+  if (view.dominant !== old.dominant && !lines.some((l) => l.check)) {
+    const c = view.dominant;
+    banner(c ? `${title(c)} dominance` : "No coalition dominates", c);
+    hear("pledge", 0.3);
   }
 }
 /** Shows a Dominance Check or the result, if one just happened. */
@@ -361,7 +417,7 @@ function advance() {
             pickMove(session.game, Math.random, seats[actor].level),
           ),
         ),
-      hurry ? 0 : BOT_DELAY,
+      hurry ? 0 : held ? REVEAL_DELAY : BOT_DELAY,
     );
     return;
   }
@@ -1406,6 +1462,7 @@ document.addEventListener("change", (event) => {
 });
 document.addEventListener("click", (event) => {
   clearTimeout(hoverTimer);
+  under = null;
   hideZoom();
   if (event.target.id === "sheet") return $("#sheet").close();
   const el = event.target.closest("[data-do], [data-key]");
@@ -1477,6 +1534,7 @@ const hideZoom = () => $("#zoom").classList.remove("on");
 function showZoom(el) {
   const zoom = $("#zoom");
   const box = el.getBoundingClientRect();
+  zoom.dataset.card = el.dataset.zoom;
   zoom.innerHTML = `<img src="${face(el.dataset.zoom)}" alt=""><div>${explain(el.dataset.zoom)}</div>`;
   const [w, h] = [zoom.offsetWidth, zoom.offsetHeight];
   const prompt = $("#prompt").getBoundingClientRect();
@@ -1492,12 +1550,32 @@ function showZoom(el) {
   zoom.style.top = `${clamp(el.closest("#shelf") ? floor : box.top - 40, floor)}px`;
   zoom.classList.add("on");
 }
+// Cards also slide under a pointer that lies still. Those wait for it to move, so
+// that nothing opens over the table unasked.
+let point = "";
+let under = null;
+const at = (event) => `${event.clientX},${event.clientY}`;
+const rest = (el) => {
+  under = null;
+  clearTimeout(hoverTimer);
+  hoverTimer = setTimeout(() => el.isConnected && showZoom(el), 280);
+};
 document.addEventListener("mouseover", (event) => {
   if (!canHover.matches) return;
-  clearTimeout(hoverTimer);
   const el = event.target.closest("#app [data-zoom]");
-  if (!el) return hideZoom();
-  hoverTimer = setTimeout(() => el.isConnected && showZoom(el), 280);
+  // The table was redrawn under a card that is being read.
+  if (el && el.dataset.zoom === $("#zoom.on")?.dataset.card) return;
+  under = null;
+  clearTimeout(hoverTimer);
+  hideZoom();
+  if (!el) return;
+  if (at(event) === point) under = el;
+  else rest(el);
+});
+document.addEventListener("mousemove", (event) => {
+  if (at(event) === point) return;
+  point = at(event);
+  if (under) rest(under);
 });
 document.addEventListener("contextmenu", (event) => {
   const el = event.target.closest("#app [data-zoom]");

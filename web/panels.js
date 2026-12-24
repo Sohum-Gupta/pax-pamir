@@ -55,7 +55,13 @@ function lastTurn(view, p) {
       text
         .replace(/ for (\d+ rupees?|free)/, "")
         .replace(/ and collects \d+/, ""),
-    );
+    )
+    // "buys X, plays X" says the same thing twice.
+    .reduce((all, text) => {
+      const card = text.startsWith("plays ") && text.slice(6);
+      const at = card ? all.indexOf(`buys ${card}`) : -1;
+      return at < 0 ? [...all, text] : all.with(at, `buys and plays ${card}`);
+    }, []);
   if (!did.length) return view.turn.p === p ? "" : "Last turn: took no action";
   return `${view.turn.p === p ? "Now" : "Last turn"}: ${did.join(", ")}`;
 }
@@ -168,6 +174,11 @@ export function marketHTML(view, ui, full = false) {
   return html;
 }
 
+/** How many cards of how many allowed. Too many will have to be discarded. */
+const full = (n, most) =>
+  n > most
+    ? `<span class="over" title="Over the limit: discard at the end of the turn">${n}/${most}</span>`
+    : `${n}/${most}`;
 const GIFT_SPOT = { 2: [5.5, 38], 4: [16.5, 60], 6: [31, 73] };
 export function dialHTML(view) {
   const pl = view.players[view.seat];
@@ -176,8 +187,8 @@ export function dialHTML(view) {
   const facts = [
     [pl.vp, "points"],
     [pl.influence, "influence"],
-    [`${pl.court.length}/${pl.courtLimit}`, "court"],
-    [`${pl.handCount}/${pl.handLimit}`, "hand"],
+    [full(pl.court.length, pl.courtLimit), "court"],
+    [full(pl.handCount, pl.handLimit), "hand"],
     [pl.taxShelter, "tax shelter"],
     [pl.prizes.length, "prizes"],
   ];
