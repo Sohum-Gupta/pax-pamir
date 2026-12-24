@@ -3,7 +3,7 @@
 // no answer is sent again. It carries a mark, and the server acts on it once.
 const base = new URL("../api/", document.baseURI);
 const SEATS = "pax-pamir-seats";
-const PATIENCE = 22_000; // the server answers within 15 seconds
+const PATIENCE = 14_000; // the server answers within 10 seconds
 const TRIES = [600, 1500, 3000, 5000]; // pauses between them
 
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -104,7 +104,7 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
       asked = Date.now();
       try {
         // Without a line to rely on, ask for an answer at once.
-        const from = attempt ? "" : since;
+        const from = attempt || down ? "" : since;
         const signal = patience(from ? PATIENCE : 10_000, mine.signal);
         const next = await once(`rooms/${id}/wait?since=${from}`, {
           key,
