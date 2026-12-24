@@ -52,7 +52,9 @@ function lastTurn(view, p) {
       /^(buys|plays|uses|is |battles|takes .* prize)/.test(text),
     )
     .map((text) =>
-      text.replace(/ for \d+ rupees?/, "").replace(/ and collects \d+/, ""),
+      text
+        .replace(/ for (\d+ rupees?|free)/, "")
+        .replace(/ and collects \d+/, ""),
     );
   if (!did.length) return view.turn.p === p ? "" : "Last turn: took no action";
   return `${view.turn.p === p ? "Now" : "Last turn"}: ${did.join(", ")}`;
@@ -74,8 +76,8 @@ export function rivalsHTML(view, ui) {
       const key = `player:${p}`;
       return `<section class="rival${flag(key, ui)}${view.turn.p === p ? " turn" : ""}" data-key="${key}" data-player="${p}" style="--c:var(--${COLORS[p]})">
         <button class="who" data-do="court:${p}" aria-label="See ${esc(pl.name)}'s court">
-          ${pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b>${tag(ui.seats?.[p])}</button>
-        <span class="nums"><span title="Victory points"><b>${pl.vp}</b> VP</span><span title="Influence">${pl.influence} infl.</span><span title="Rupees">${rupee}${pl.rupees}</span><span title="Cards in hand"><img class="back" src="art/back.webp" alt="cards in hand">${pl.handCount}</span></span>
+          <img class="own" src="art/pieces/cylinder_${COLORS[p]}.svg" alt="">${pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b>${tag(ui.seats?.[p])}</button>
+        <span class="nums"><span title="Victory points"><b data-n="${p}:vp">${pl.vp}</b> VP</span><span title="Influence"><b data-n="${p}:influence">${pl.influence}</b> infl.</span><span title="Rupees" data-purse>${rupee}<b data-n="${p}:rupees">${pl.rupees}</b></span><span title="Cards in hand"><img class="back" src="art/back.webp" alt="cards in hand">${pl.handCount}</span></span>
         <span class="minis">${
           pl.court
             .map(({ card }) => {
@@ -111,19 +113,21 @@ export function dominanceHTML(view) {
     )
     .reduce((a, b) => Math.min(a, b), 9);
   const head = view.dominant
-    ? `${title(view.dominant)} dominant`
-    : `${lead ? `${title(order[0])} lead by ${lead}` : "No coalition leads"}, ${need} needed`;
+    ? `${title(view.dominant)} dominance`
+    : lead
+      ? `${title(order[0])} lead: ${lead} of ${need}`
+      : "No coalition leads";
   const paid = (view.checkNow ?? [])
     .map((n, p) => (n ? `${esc(view.players[p].name)} +${n}` : ""))
     .filter(Boolean)
     .join(", ");
   return `<div class="coals">${COALITIONS.map(
     (c) =>
-      `<div class="coal" style="--k:var(--${c})" title="${title(c)}: ${n[c]} of 12 blocks in play"><img src="art/pieces/${EMBLEM[c]}.svg" alt="${title(c)}"><span class="track">${Array.from({ length: 12 }, (_, i) => `<i class="${i < n[c] ? "on" : ""}"></i>`).join("")}</span><b>${n[c]}</b></div>`,
+      `<div class="coal" style="--k:var(--${c})" data-coalition="${c}" title="${title(c)}: ${n[c]} of 12 blocks in play"><img src="art/pieces/${EMBLEM[c]}.svg" alt="${title(c)}"><span class="track">${Array.from({ length: 12 }, (_, i) => `<i class="${i < n[c] ? "on" : ""}"></i>`).join("")}</span><b data-n="${c}">${n[c]}</b></div>`,
   ).join("")}</div>
-  <p><b>${head}</b><span class="now" title="What a Dominance Check would pay out in this position">A check now: ${paid || "nobody scores"}.</span> ${
+  <p><b title="A coalition is dominant with ${need} more blocks in play than each other one">${head}</b><span class="now" title="What a Dominance Check would pay out in this position">If checked now: ${paid || "nobody scores"}.</span> ${
     near < 9
-      ? `<strong>Check ${near ? `${near} from the edge` : "at the edge"}.</strong>`
+      ? `<strong>${near ? `Check in ${plural(near, "step")}.` : "A check is next!"}</strong>`
       : `${plural(view.checksLeft, "check")} left, ${plural(view.deckCount, "card")} to draw.`
   }${view.lasting.length ? ` In play: ${view.lasting.map((e) => `<button class="link" data-zoom="${e.card}" data-do="card:${e.card}">${esc(EVENT_NAME(e))}${e.p === null ? "" : ` (${esc(view.players[e.p].name)})`}</button>`).join(", ")}.` : ""}</p>`;
 }
@@ -155,9 +159,9 @@ export function marketHTML(view, ui, full = false) {
       if (full) {
         html += `<button class="card${state}" ${attrs}><img class="face" src="${face(slot.card)}" alt="${esc(c.name)}">${coins}</button>`;
       } else if (c.event) {
-        html += `<button class="stall event${c.check ? " check" : ""}${state}" ${attrs}>${painting(slot.card)}${coins}<span class="info"><b class="name">${esc(c.ifPurchased.title)}</b><span class="where">${c.check ? "Scores the game" : "Event"}</span></span></button>`;
+        html += `<button class="stall event${c.check ? " check" : ""}${state}" ${attrs}>${painting(slot.card)}${coins}<span class="info"><b class="name${c.ifPurchased.title.length > 20 ? " long" : ""}">${esc(c.ifPurchased.title)}</b><span class="where">${c.check ? "Scores the game" : "Event"}</span></span></button>`;
       } else {
-        html += `<button class="stall${state}" style="--s:var(--${c.suit})" ${attrs}>${painting(slot.card)}<img class="badge" src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${coins}<span class="info"><b class="name">${esc(c.name)}</b><span class="where">${icon(`region_${c.region}`, "")}${title(c.region)} <span class="stars">${"★".repeat(c.rank)}</span></span><span class="icons">${c.impactIcons.map(impact).join("")}${c.actions.length ? '<i class="sep"></i>' : ""}${c.actions.map((a) => actionIcon(a, slot.card)).join("")}</span></span>${c.patriot ? `<img class="flag" style="--k:var(--${c.patriot})" src="art/pieces/${EMBLEM[c.patriot]}.svg" alt="${title(c.patriot)} patriot">` : ""}</button>`;
+        html += `<button class="stall${state}" style="--s:var(--${c.suit})" ${attrs}>${painting(slot.card)}<img class="badge" src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${coins}<span class="info"><b class="name${c.name.length > 20 ? " long" : ""}" title="${esc(c.name)}">${esc(c.name)}</b><span class="stars" title="Rank ${c.rank}">${"★".repeat(c.rank)}</span><span class="where">${icon(`region_${c.region}`, "")}<i>${title(c.region)}</i></span><span class="icons">${c.impactIcons.map(impact).join("")}${c.actions.length ? '<i class="sep"></i>' : ""}${c.actions.map((a) => actionIcon(a, slot.card)).join("")}</span></span>${c.patriot ? `<img class="flag" style="--k:var(--${c.patriot})" src="art/pieces/${EMBLEM[c.patriot]}.svg" alt="${title(c.patriot)} patriot">` : ""}</button>`;
       }
     }
   }
@@ -179,12 +183,12 @@ export function dialHTML(view) {
   ];
   // Phones have no room for the dial, so its main facts also come as a strip.
   const strip = [
-    [`${rupee}${pl.rupees}`, "rupees"],
+    [`${rupee}<i data-n="me:rupees2">${pl.rupees}</i>`, "rupees"],
     ...facts.map(([v, k]) => [v, k === "tax shelter" ? "sheltered" : k]),
   ];
-  return `<ul class="strip">${pl.loyalty ? `<li><img style="--k:var(--${pl.loyalty})" src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="Loyal to"><span>${title(pl.loyalty)}</span></li>` : ""}${strip.map(([v, k]) => `<li><b>${v}</b><span>${k}</span></li>`).join("")}</ul><div class="disc">${pl.loyalty ? `<img class="ring" src="art/pieces/dial_${pl.loyalty}.webp" alt="Loyal to the ${title(pl.loyalty)} coalition">` : ""}<img src="art/pieces/dial_${color}.webp" alt="">
-    <span class="cash" title="Your rupees">${rupee}${pl.rupees}</span>${gifts.map((g) => `<img class="gift" src="art/pieces/cylinder_${color}.svg" alt="${g}-rupee gift" style="left:${GIFT_SPOT[g][0]}%;top:${GIFT_SPOT[g][1]}%">`).join("")}</div>
-    <dl>${facts.map(([v, k]) => `<div><dd>${v}</dd><dt>${k}</dt></div>`).join("")}</dl>`;
+  return `<ul class="strip">${pl.loyalty ? `<li><img style="--k:var(--${pl.loyalty})" src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="Loyal to"><span>${title(pl.loyalty)}</span></li>` : ""}${strip.map(([v, k]) => `<li${k === "rupees" ? ' data-purse="me"' : ""}><b>${v}</b><span>${k}</span></li>`).join("")}</ul><div class="disc${pl.loyalty ? "" : " unsworn"}">${pl.loyalty ? `<img class="ring" src="art/pieces/dial_${pl.loyalty}.webp" alt="Loyal to the ${title(pl.loyalty)} coalition">` : ""}<img src="art/pieces/dial_${color}.webp" alt="">
+    <span class="cash" title="Your rupees" data-purse="me">${rupee}<b data-n="me:rupees">${pl.rupees}</b></span>${gifts.map((g) => `<img class="gift" src="art/pieces/cylinder_${color}.svg" alt="${g}-rupee gift" style="left:${GIFT_SPOT[g][0]}%;top:${GIFT_SPOT[g][1]}%">`).join("")}</div>
+    <dl>${facts.map(([v, k]) => `<div><dd data-n="me:${k}">${v}</dd><dt>${k}</dt></div>`).join("")}</dl>`;
 }
 
 export function cardHTML(view, id, ui, extra = "") {
@@ -197,6 +201,8 @@ export function courtHTML(view, ui) {
     return `<button class="end${on ? " can" : ""}" data-key="side:${side}" ${on ? "" : "disabled"}>${on ? "Play here" : `${title(side)} end`}</button>`;
   };
   const mine = view.turn.p === view.seat;
+  // Outlines show how many more cards the court may keep.
+  const room = Math.max(0, pl.courtLimit - pl.court.length);
   return `${end("left")}<div class="cards">${pl.court
     .map(({ card, favored, hostage }) =>
       cardHTML(
@@ -206,8 +212,15 @@ export function courtHTML(view, ui) {
         `${mine && view.turn.used.includes(card) ? '<span class="used">Used</span>' : favored && CARDS[card].actions.length ? '<span class="free" title="Favored: using this card is free">Free</span>' : ""}${hostage ? `<span class="hostage" title="Held hostage">Bribe ${hostage.amount}</span>` : ""}`,
       ),
     )
-    .join("")}</div>${end("right")}`;
+    .join(
+      "",
+    )}${`<span class="slot" aria-hidden="true">${pl.court.length ? "" : "<i>Your court</i>"}</span>`.repeat(room)}</div>${end("right")}`;
 }
-export const handHTML = (view, ui) =>
-  view.players[view.seat].hand?.map((id) => cardHTML(view, id, ui)).join("") ??
-  '<p class="unseen">Hands are not part of the replay.</p>';
+export const handHTML = (view, ui) => {
+  const { hand } = view.players[view.seat];
+  if (!hand) return '<p class="unseen">Hands are not part of the replay.</p>';
+  return (
+    hand.map((id) => cardHTML(view, id, ui)).join("") ||
+    '<span class="slot" aria-hidden="true"><i>Your hand</i></span>'
+  );
+};

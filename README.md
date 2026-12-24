@@ -121,6 +121,9 @@ A client only ever sends back the `id` of a choice it was offered. Send clients
 | `web/targets.js` | Matches each choice from the engine to something to click        |
 | `web/board.js`   | The map and its pieces                                           |
 | `web/panels.js`  | Rivals, coalitions, market, court and hand                       |
+| `web/motion.js`  | Cards and coins in flight, the turn ribbon, the winner's petals  |
+| `web/sound.js`   | Music and sound effects, and which move makes which sound        |
+| `web/sound/`     | The recordings, made by `scripts/sound/` (see the credits)       |
 | `web/crops.js`   | Where the figure starts on each card, for the small tiles        |
 | `web/shapes.js`  | Click areas of the regions and borders                           |
 | `web/art/`       | Board, cards and pieces, under CC BY-NC-SA 4.0 (see the credits) |
