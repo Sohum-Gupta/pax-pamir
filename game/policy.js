@@ -1,21 +1,24 @@
-// The computer player. "hard" plans a whole turn: it follows the most promising
-// lines of actions to their end and starts the best one. "easy" looks a single
-// action ahead and minds only its own table. Both judge by what their seat may
-// see: the deck, other hands and the outcome of a draw never enter the score.
+// The computer players. "easy" looks a single action ahead and minds only its own
+// table. "medium" plans a whole turn: it follows the most promising lines of
+// actions to their end and starts the best one. "hard" also thinks about what
+// the others will answer, and haggles: see planner.js. All of them judge by what
+// their seat may see: the deck, other hands and the outcome of a draw never
+// enter the score.
 import { CARDS } from "./data.js";
 import { actorOf, decision, preview } from "./engine.js";
+import { think } from "./planner.js";
 import {
   checkNow,
   courtLimit,
   cylinders,
   handLimit,
   influence,
-  inPlay,
+  countInPlay,
   marketSlots,
   stars,
 } from "./state.js";
 
-export const LEVELS = ["easy", "hard"];
+export const LEVELS = ["easy", "medium", "hard"];
 const MAX_STEPS = 12; // choices followed inside one action
 const DEPTH = 5; // actions followed in one plan, bonus actions included
 const WIDTH = 6; // lines kept after each of them
@@ -29,7 +32,7 @@ function urgency(s) {
 }
 
 /** How good the position is for seat `p`, from public facts and its own hand size. */
-export function score(s, p) {
+function score(s, p) {
   const { points } = checkNow(s, false);
   const near = urgency(s);
   const worth = s.players.map((pl, q) => {
@@ -40,7 +43,7 @@ export function score(s, p) {
       8 * pl.vp +
       2 * near * points[q] +
       0.7 * influence(s, q) +
-      0.4 * inPlay(s, cylinders(q)).length +
+      0.4 * countInPlay(s, cylinders(q)) +
       0.45 * Math.min(pl.rupees, 6) +
       0.12 * Math.max(0, pl.rupees - 6) +
       0.2 * stars(s, q, "economic") +
@@ -50,7 +53,7 @@ export function score(s, p) {
     );
   });
   const mine = s.players[p].loyalty;
-  const blocks = (c) => inPlay(s, c).length;
+  const blocks = (c) => countInPlay(s, c);
   const others = worth.filter((_, q) => q !== p);
   const rivals =
     0.45 * Math.max(...others) +
@@ -180,11 +183,12 @@ function plan(start, p, rng) {
 
 /** The id of the choice the computer makes for whoever has to act. */
 export function pickMove(s, rng = Math.random, level = "hard") {
+  if (level === "hard") return think(s, rng);
   const p = actorOf(s);
   const d = decision(s, p);
-  if (level === "hard" && d.type === "main" && d.choices.length > 1)
+  if (level === "medium" && d.type === "main" && d.choices.length > 1)
     return plan(s, p, rng);
-  const judge = level === "hard" ? outlook : score;
+  const judge = level === "medium" ? outlook : score;
   if (d.choices.length === 1) return d.choices[0].id;
   if (d.type === "bribeOffer")
     return d.offer && d.offer * 2 >= d.amount ? "accept" : "refuse";

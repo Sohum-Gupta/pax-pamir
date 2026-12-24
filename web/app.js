@@ -727,14 +727,15 @@ const chosenRules = () => {
 const TITLE = `<div class="crests" aria-hidden="true">${["afghan", "british", "russian"].map((c) => `<i style="--k:var(--${c})"><img src="art/pieces/${EMBLEM[c]}.svg" alt=""></i>`).join("")}</div><h1>Pax Pamir</h1><p class="motto">Afghanistan, 1823. Whose friend are you today?</p>`;
 const KINDS = {
   person: "Person",
-  bot: "Computer",
   easy: "Computer, easy",
+  medium: "Computer, medium",
+  hard: "Computer, hard",
   none: "Empty",
 };
 const SEATS = [
   ["Player 1", "person"],
-  ["Maya", "bot"],
-  ["Tom", "bot"],
+  ["Maya", "hard"],
+  ["Tom", "hard"],
   ["Leila", "none"],
   ["Omar", "none"],
 ];
@@ -832,7 +833,7 @@ function begin() {
     list.map(({ name, kind }) => ({
       name,
       bot: kind !== "person",
-      level: kind === "easy" ? "easy" : "hard",
+      level: kind,
     })),
     options,
   );

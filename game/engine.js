@@ -66,6 +66,7 @@ import {
   priceOf,
   seatsFrom,
   slotOf,
+  tallyOf,
   taxable,
   tribesIn,
   winners,
@@ -193,7 +194,7 @@ export function decision(s, p) {
       title: `Waiting for ${s.players[actor].name}.`,
       choices: [],
     };
-  const { title: text, choices, ...rest } = TASKS[t.type].ask(s, t);
+  const { title: text, choices, ...rest } = s.asked ?? TASKS[t.type].ask(s, t);
   delete rest.auto;
   return { actor, type: t.type, title: text, choices, ...rest };
 }
@@ -201,25 +202,62 @@ export function decision(s, p) {
 /** Applies one offered choice and returns the new state; `state` is untouched. */
 export function transition(state, p, choiceId) {
   const s = preview(state, p, choiceId);
+  delete s.tally;
+  delete s.asked;
   assertInvariants(s);
   return s;
 }
-/** The same without the safety checks, for a computer player thinking ahead. */
+/**
+ * The same without the safety checks, for a computer player thinking ahead. It
+ * also takes the choice itself, and leaves behind a `tally` of the pieces and
+ * the question it `asked`: treat its result as frozen.
+ */
 export function preview(state, p, choiceId) {
   if (state.version !== SAVE_VERSION)
     throw new RuleError("This game was saved by a different version.");
   if (state.phase === "over") throw new RuleError("The game is over.");
   if (actorOf(state) !== p) throw new RuleError("It is not your decision.");
-  // Log entries never change, so the copy can share them.
-  const s = structuredClone({ ...state, log: [] });
-  s.log = [...state.log];
-  const choice = decision(s, p).choices.find((c) => c.id === choiceId);
+  const s = copy(state);
+  const choice = choiceId.id
+    ? choiceId
+    : decision(s, p).choices.find((c) => c.id === choiceId);
   if (!choice) throw new RuleError("That choice is not available.");
   s.commit = null;
   const t = s.pending.shift();
   TASKS[t.type].choose(s, t, choice);
   pump(s);
   return s;
+}
+
+/**
+ * A copy whose changes leave the original alone. Written out because planning
+ * makes thousands of them; tasks, log entries and lasting events never change
+ * once made, so the copies share them.
+ */
+function copy(s) {
+  const turn = { ...s.turn, refused: { ...s.turn.refused } };
+  for (const key of ["used", "paid", "placed"]) turn[key] = [...turn[key]];
+  return {
+    ...s,
+    players: s.players.map((pl) => ({
+      ...pl,
+      hand: [...pl.hand],
+      court: [...pl.court],
+      prizes: [...pl.prizes],
+    })),
+    pieces: { ...s.pieces },
+    market: s.market.map((row) => row.map((slot) => ({ ...slot }))),
+    deck: [...s.deck],
+    discard: [...s.discard],
+    unused: [...s.unused],
+    lasting: [...s.lasting],
+    leveraged: [...s.leveraged],
+    tally: null,
+    asked: null,
+    turn,
+    pending: [...s.pending],
+    log: [...s.log],
+  };
 }
 
 /** Runs tasks until a player has something to decide. */
@@ -232,8 +270,15 @@ function pump(s) {
       task.run(s, t);
       continue;
     }
-    const { choices, auto } = task.ask(s, t);
-    if (choices.length > 1 || (choices.length && !auto)) return;
+    // Counting the pieces once pays off for the question, which reads only.
+    s.tally = tallyOf(s);
+    const asked = task.ask(s, t);
+    const { choices, auto } = asked;
+    if (choices.length > 1 || (choices.length && !auto)) {
+      s.asked = asked;
+      return;
+    }
+    s.tally = null;
     s.pending.shift();
     if (choices.length) task.choose(s, t, choices[0]);
   }
@@ -1241,7 +1286,7 @@ const TASKS = {
       log(
         s,
         `${a.name} and ${b.name} exchange hands (${b.hand.length} for ${a.hand.length} cards).`,
-        { p, target: player },
+        { p, target: player, swap: true },
       );
     },
   },

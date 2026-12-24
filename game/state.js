@@ -4,6 +4,7 @@ import {
   BORDERS,
   CARDS,
   COALITIONS,
+  COURT_CARDS,
   CYLINDERS_PER_PLAYER,
   GIFTS,
   PUBLIC_WITHDRAWAL,
@@ -24,24 +25,54 @@ export const seatsFrom = (s, from) =>
 // ---- Pieces. A place is "supply", a region, a border, "card:41" or "gift:2".
 // Blocks are "afghan-0".."russian-11"; cylinders are "p0-0".."p4-9".
 export const ownerOf = (id) => id.slice(0, id.lastIndexOf("-"));
-export const cylinders = (p) => `p${p}`;
+const SEATS = ["p0", "p1", "p2", "p3", "p4"];
+export const cylinders = (p) => SEATS[p];
 // The ids never change, so they are listed once: the computer player asks for
 // them hundreds of thousands of times a turn.
 const ids = (owner, n) => Array.from({ length: n }, (_, i) => `${owner}-${i}`);
 const PIECES = Object.fromEntries([
   ...COALITIONS.map((c) => [c, ids(c, BLOCKS_PER_COALITION)]),
-  ...[0, 1, 2, 3, 4].map((p) => [`p${p}`, ids(`p${p}`, CYLINDERS_PER_PLAYER)]),
+  ...SEATS.map((seat) => [seat, ids(seat, CYLINDERS_PER_PLAYER)]),
 ]);
 export const piecesAt = (s, owner, place) =>
   PIECES[owner].filter((id) => s.pieces[id] === place);
+// A finished count of all pieces, one row per owner. Only the engine attaches
+// one to a state, as `s.tally`, and only while nothing changes.
+const PLACES = [
+  "supply",
+  ...REGIONS,
+  ...BORDERS,
+  ...GIFTS.map((g) => `gift:${g}`),
+  ...COURT_CARDS.map((id) => `card:${id}`),
+];
+const COLUMN = new Map(PLACES.map((place, i) => [place, i]));
+const ROW = Object.fromEntries(
+  Object.keys(PIECES).map((owner, i) => [owner, i * PLACES.length]),
+);
+const ROWS = Object.entries(PIECES);
+export function tallyOf(s) {
+  const tally = new Uint8Array(ROWS.length * PLACES.length);
+  const rows = COALITIONS.length + s.players.length;
+  for (let i = 0; i < rows; i++)
+    for (const id of ROWS[i][1])
+      tally[i * PLACES.length + COLUMN.get(s.pieces[id])]++;
+  return tally;
+}
 export function countAt(s, owner, place) {
+  if (s.tally) return s.tally[ROW[owner] + COLUMN.get(place)];
   let n = 0;
   for (const id of PIECES[owner]) if (s.pieces[id] === place) n++;
   return n;
 }
+export const countInPlay = (s, owner) =>
+  PIECES[owner].length - countAt(s, owner, "supply");
 export const inPlay = (s, owner) =>
   PIECES[owner].filter((id) => s.pieces[id] !== "supply");
-export const spiesOn = (s, p, card) => countAt(s, cylinders(p), `card:${card}`);
+const ON_CARD = COURT_CARDS.reduce(
+  (o, id) => ({ ...o, [id]: `card:${id}` }),
+  {},
+);
+export const spiesOn = (s, p, card) => countAt(s, cylinders(p), ON_CARD[card]);
 export const tribesIn = (s, p, region) => countAt(s, cylinders(p), region);
 /** Pieces that may be placed: supply first, else anything not placed this turn. */
 export function placeable(s, owner) {
@@ -56,10 +87,9 @@ export function placeable(s, owner) {
 export const courtOwner = (s, card) =>
   s.players.findIndex((pl) => pl.court.includes(card));
 export const stars = (s, p, suit) =>
-  sum(
-    s.players[p].court
-      .filter((id) => CARDS[id].suit === suit)
-      .map((id) => CARDS[id].rank),
+  s.players[p].court.reduce(
+    (n, id) => (CARDS[id].suit === suit ? n + CARDS[id].rank : n),
+    0,
   );
 export const courtLimit = (s, p) => 3 + stars(s, p, "political");
 export const handLimit = (s, p) => 2 + stars(s, p, "intelligence");
@@ -82,6 +112,7 @@ export function isFavored(s, p, card) {
 
 // ---- The map
 export function rulerOf(s, region) {
+  if (s.players.every((_, p) => !tribesIn(s, p, region))) return null;
   const armies = Object.fromEntries(
     COALITIONS.map((c) => [c, countAt(s, c, region)]),
   );
@@ -108,14 +139,19 @@ export const buildPlaces = (s, p) => {
 
 // ---- The market
 export function marketSlots(s) {
-  return s.market.flatMap((row, r) =>
-    row.map((slot, col) => ({ row: r, col, ...slot })),
+  const out = [];
+  s.market.forEach((slots, row) =>
+    slots.forEach(({ card, rupees }, col) =>
+      out.push({ row, col, card, rupees }),
+    ),
   );
+  return out;
 }
 export const slotOf = (s, card) =>
   marketSlots(s).find((slot) => slot.card === card);
 export function priceOf(s, p, card) {
   if (
+    has(s, p, "freeInMarket") &&
     hooks(s, p, "freeInMarket").some(
       (h) => !CARDS[card].event && h.value(CARDS[card]),
     )
@@ -313,7 +349,7 @@ export function influence(s, p) {
 }
 export function dominantCoalition(s) {
   const lead = active(s, "conflict-fatigue") ? 2 : 4;
-  const blocks = COALITIONS.map((c) => inPlay(s, c).length);
+  const blocks = COALITIONS.map((c) => countInPlay(s, c));
   return (
     COALITIONS.find((_, i) =>
       blocks.every((n, j) => i === j || blocks[i] >= n + lead),
@@ -342,7 +378,7 @@ export function checkNow(s, final = checksLeft(s) <= 1) {
   const coalition = dominantCoalition(s);
   const scores = s.players.map((pl, p) =>
     !coalition
-      ? inPlay(s, cylinders(p)).length
+      ? countInPlay(s, cylinders(p))
       : pl.loyalty === coalition
         ? influence(s, p)
         : null,

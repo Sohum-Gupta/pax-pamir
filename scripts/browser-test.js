@@ -228,7 +228,7 @@ async function playOn(where, limit = 3000, local = true) {
   let idle = 0;
   let saved = "";
   let still = 0; // clicks since the game last moved on
-  for (; clicks < limit; ) {
+  for (; clicks < limit;) {
     const next = await run(NEXT, Math.random(), Math.random(), local);
     if (next === "over") return { clicks, over: true };
     if (next === "wait") {
