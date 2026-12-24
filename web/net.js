@@ -83,7 +83,8 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
       // Dropped. Reconnect below.
     }
     if (!active || mine !== abort) return;
-    onLine(false);
+    // Hosts end long connections now and then. Only a failed retry is news.
+    if (attempt) onLine(false);
     const wait = Math.min(10_000, 500 * 2 ** attempt++);
     retry = setTimeout(connect, wait * (0.8 + Math.random() * 0.4));
   }

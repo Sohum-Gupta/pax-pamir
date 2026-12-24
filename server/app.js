@@ -44,11 +44,10 @@ export function createApp({
   const sweep = setInterval(() => seen.clear(), 60_000).unref();
 
   function limit(request, kind) {
-    // The last address is the one our own host's proxy added.
-    const forwarded = behindProxy && request.headers["x-forwarded-for"];
-    const address = forwarded
-      ? forwarded.split(",").at(-1).trim()
-      : request.socket.remoteAddress;
+    // Railway names the visitor here; anywhere else the header proves nothing.
+    const address =
+      (behindProxy && request.headers["x-real-ip"]) ||
+      request.socket.remoteAddress;
     const key = `${kind}:${address}`;
     const count = (seen.get(key) ?? 0) + 1;
     seen.set(key, count);
