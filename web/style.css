@@ -66,7 +66,7 @@ i {
   display: grid;
   gap: 8px 12px;
   padding: 8px 12px 0;
-  --map-h: calc(100vh - var(--card) - 246px);
+  --map-h: calc(100vh - var(--card) - 246px - var(--more, 0px));
   --stalls: clamp(430px, 100vw - 36px - var(--map-h) * 1.76, 50vw);
   --meter: clamp(330px, 29vw, 480px);
   grid-template:
@@ -1336,6 +1336,150 @@ summary {
   transform: translateX(-50%);
 }
 
+/* The lesson, and the coach */
+.learning #prompt {
+  box-shadow: 0 0 0 3px var(--glow);
+  min-height: 96px;
+  padding: 8px 8px 8px 16px;
+}
+.learning {
+  --more: 48px;
+}
+.learning .say {
+  font-size: 19px;
+  line-height: 1.28;
+}
+.learning .say p {
+  margin: 0;
+  max-width: 100ch;
+}
+.learning .say b {
+  font: 800 1em/1 var(--sans);
+}
+.learning .say .where-we-are {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 3px;
+}
+.learning .say .where-we-are b {
+  font: 700 15px/1.2 var(--serif);
+}
+.steps {
+  display: flex;
+  gap: 4px;
+}
+.steps i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--soft);
+}
+.steps i.on {
+  background: var(--go);
+  box-shadow: none;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: 0 1 auto;
+}
+.turnof {
+  display: block;
+  margin-top: 4px;
+  font-weight: 700;
+}
+.six {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 2px 18px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 16px;
+}
+.six img {
+  display: inline;
+  height: 22px;
+  margin-right: 6px;
+  vertical-align: -5px;
+}
+.pointed {
+  outline: 4px solid var(--glow);
+  outline-offset: 2px;
+  border-radius: 8px;
+  animation: point 0.9s ease-in-out 3 alternate;
+}
+.region.pointed {
+  outline: none;
+  fill: #ffcf4a60;
+  stroke: #a86a00;
+  stroke-width: 4;
+}
+@keyframes point {
+  from {
+    outline-offset: 9px;
+  }
+}
+.nudge {
+  animation: nudge 0.35s;
+}
+@keyframes nudge {
+  25%,
+  75% {
+    transform: translateX(-7px);
+  }
+  50% {
+    transform: translateX(7px);
+  }
+}
+.chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.chapters .btn {
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+}
+.chapters .now {
+  background: var(--glow);
+}
+.chapters span {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+#prompt:has(.coach) {
+  flex-wrap: wrap;
+}
+.coach {
+  order: -1;
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 6px 8px 0;
+  border-bottom: 1px solid #0003;
+  font-size: 17px;
+  line-height: 1.25;
+}
+.coach > b {
+  padding: 3px 9px;
+  border-radius: 9px;
+  background: var(--glow);
+}
+.coach p {
+  flex: 1;
+  margin: 0;
+}
+
 /* Short and small market tiles */
 @container (max-height: 76px) {
   .name {
@@ -1380,7 +1524,7 @@ summary {
   #app {
     gap: 6px 10px;
     padding-top: 6px;
-    --map-h: calc(100vh - var(--card) - 230px);
+    --map-h: calc(100vh - var(--card) - 230px - var(--more, 0px));
   }
   #market {
     gap: 4px 6px;
@@ -1678,6 +1822,23 @@ summary {
   }
   .icons img {
     height: 20px;
+  }
+}
+@media (max-width: 999px) {
+  .learning .say {
+    font-size: 16.5px;
+  }
+  .learning .choices {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+  }
+  .six {
+    grid-template-columns: auto;
+  }
+  .coach {
+    font-size: 15.5px;
+    line-height: 1.2;
+    gap: 8px;
   }
 }
 @media (max-width: 560px) {

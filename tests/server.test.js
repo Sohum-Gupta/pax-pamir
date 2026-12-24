@@ -324,3 +324,52 @@ test("other sites, broken requests and private files are refused", async () => {
   });
   assert.equal(again.status, 304);
 });
+
+test("a table can take the lesson together, then play", async () => {
+  const t = await table("Ana", "Ben");
+  // Both browsers are open, so the lesson waits for both.
+  const stop = new AbortController();
+  const waiting = [0, 1].map((p) =>
+    fetch(`${base}/api/rooms/${t.id}/wait?since=`, {
+      headers: { authorization: `Bearer ${t.keys[p]}` },
+      signal: stop.signal,
+    }).then((r) => r.json()),
+  );
+  await Promise.all(waiting);
+  assert.equal((await t.act(1, "learn")).code, 403);
+  assert.equal((await t.act(0, "lesson", { op: "next" })).code, 409);
+  const { lesson } = await t.act(0, "learn");
+  assert.deepEqual(lesson, { chapter: 0, picks: [], ready: [], hands: 0 });
+
+  const next = (p, step) => t.act(p, "lesson", { op: "next", step });
+  assert.deepEqual((await next(0, "0.0")).lesson.ready, [0]);
+  assert.deepEqual((await next(1, "0.0")).lesson.picks, [null]);
+  // A press that comes too late does not skip a step.
+  assert.deepEqual((await next(1, "0.0")).lesson.picks, [null]);
+  assert.deepEqual((await next(1, "0.1")).lesson.ready, [1]);
+  assert.equal(
+    (await t.act(1, "lesson", { op: "force", step: "0.1" })).code,
+    403,
+  );
+  await t.act(0, "lesson", { op: "force", step: "0.1" });
+  await t.act(0, "lesson", { op: "force", step: "0.2" });
+  const pick = (p, choice) =>
+    t.act(p, "lesson", { op: "pick", step: "0.3", choice });
+  assert.equal((await pick(1, "loyalty:afghan")).code, 409);
+  assert.equal((await pick(0, "end")).code, 400);
+  assert.equal((await pick(0, "loyalty:afghan")).lesson.picks.length, 4);
+
+  // The controls go round, and a friend who is late can still sit down.
+  const jump = (chapter) =>
+    t.act(0, "lesson", { op: "chapter", step: "0.4", chapter });
+  assert.equal((await jump("map")).code, 400);
+  assert.equal((await jump(1)).lesson.hands, 1);
+  const body = { name: "Cy", invite: t.invite };
+  assert.equal((await call(`rooms/${t.id}/join`, { body })).code, 200);
+  const game = await t.act(0, "start");
+  assert.equal(game.status, "playing");
+  assert.equal(game.lesson, null);
+  assert.equal(game.taught, true);
+  assert.equal(game.view.players.length, 3);
+  stop.abort();
+});
