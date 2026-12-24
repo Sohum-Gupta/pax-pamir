@@ -16,6 +16,16 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+  # The always-on version, on Cloudflare's local runtime.
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run test:cloud
   # Whole games in real browsers. Safari runs only when asked for, from the
   # Actions page, because macOS machines use up free minutes ten times faster.
   browsers:

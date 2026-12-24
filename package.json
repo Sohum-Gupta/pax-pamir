@@ -12,6 +12,7 @@
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js",
     "test:browser": "node scripts/browser-test.js",
+    "test:cloud": "node scripts/cloud-test.js",
     "simulate": "node scripts/simulate.js"
   }
 }

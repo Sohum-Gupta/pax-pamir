@@ -1,0 +1,19 @@
+// The always-on version, on Cloudflare's free plan. Publish it with
+// `npx wrangler deploy`; pushes to main are published by Cloudflare itself.
+{
+  "name": "pax-pamir",
+  "main": "cloud/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "node cloud/build.js" },
+  "assets": {
+    "directory": "cloud/public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/web/sound/*"],
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "TABLES", "class_name": "Tables" }],
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Tables"] }],
+  "observability": { "enabled": true },
+}

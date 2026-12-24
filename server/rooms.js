@@ -74,13 +74,19 @@ function cleanOptions(input = {}) {
 
 export function openRooms(
   store,
-  { botDelay = 900, address = () => null } = {},
+  {
+    botDelay = 900,
+    address = () => null,
+    alwaysOn = false, // whether clocks run on while this program does not
+    wakeAt = null, // told when the server next has something to do by itself
+  } = {},
 ) {
   const waiting = new Map(); // table id -> Set of functions to call on a change
   const present = new Map(); // table id -> Map of key hash to { lines, timer }
   const changes = new Map(); // table id -> how often it changed
   const boot = token(6); // so that no count survives a restart
   const timers = new Map(); // table id -> what the server does next there
+  const due = new Map(); // table id -> when that is
 
   // ---------------------------------------------------------------- Reading
 
@@ -103,7 +109,7 @@ export function openRooms(
     const now = Date.now();
     const lost = now - awake;
     awake = now;
-    if (lost <= longest) return;
+    if (alwaysOn || lost <= longest) return;
     for (const id of store.playing()) {
       try {
         change(read(id), ({ clock }) => {
@@ -114,11 +120,12 @@ export function openRooms(
       }
     }
   }
-  const heartbeat = setInterval(() => {
-    stayAwake();
-    store.stayAwake(awake);
-  }, HEARTBEAT);
-  heartbeat.unref?.();
+  const heartbeat =
+    !alwaysOn &&
+    setInterval(() => {
+      stayAwake();
+      store.stayAwake(awake);
+    }, HEARTBEAT).unref();
 
   const seatOf = (room, keyHash) =>
     room.seats.findIndex((x) => same(x.key, keyHash));
@@ -257,6 +264,7 @@ export function openRooms(
   function plan(room) {
     clearTimeout(timers.get(room.id));
     timers.delete(room.id);
+    due.delete(room.id);
     const { clock } = room;
     if (room.status !== "playing" || clock.paused) return;
     const seat = room.seats[clock.actor];
@@ -270,7 +278,11 @@ export function openRooms(
     const timer = setTimeout(() => act(room.id), Math.min(wait, LONGEST_WAIT));
     timer.unref?.();
     timers.set(room.id, timer);
+    due.set(room.id, Date.now() + wait);
+    wakeAt?.(next());
   }
+  /** When the server next moves by itself, or null. */
+  const next = () => (due.size ? Math.min(...due.values()) : null);
   function act(id) {
     const room = load(id);
     try {
@@ -646,9 +658,10 @@ export function openRooms(
         depart();
       }
     },
+    next,
     close() {
       clearInterval(heartbeat);
-      store.stayAwake(Date.now());
+      if (!alwaysOn) store.stayAwake(Date.now());
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
       for (const list of present.values())

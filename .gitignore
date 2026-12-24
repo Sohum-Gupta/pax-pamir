@@ -1,3 +1,5 @@
 node_modules/
 var/
 __pycache__/
+cloud/public/
+.wrangler/
