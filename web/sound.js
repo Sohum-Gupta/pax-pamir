@@ -25,7 +25,7 @@ const EFFECTS = [
   "no",
   "clock",
 ];
-const TUNES = ["caravan", "bazaar", "mountains"];
+const TUNES = ["caravan", "garden", "bazaar", "mountains", "campfire"];
 const PAUSE = 9000; // silence between two tunes
 
 const KEY = "pax-pamir-sound";

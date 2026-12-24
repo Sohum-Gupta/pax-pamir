@@ -26,6 +26,7 @@ DRUMS = -1
 BHAIRAVI = [0, 1, 3, 5, 7, 8, 10]
 HIJAZ = [0, 1, 4, 5, 7, 8, 10]
 PAHARI = [0, 2, 4, 5, 7, 9, 10]
+KAFI = [0, 2, 3, 5, 7, 9, 10]
 
 
 def pitch(root, scale, degree):
@@ -184,6 +185,18 @@ class Hand:
         return beat
 
 
+def under(phrase, scale, roots, tones=(0, 4)):
+    """The chord for a bar: the first of `roots` that rubs least against its long notes."""
+    held = [w.split(":") for w in phrase.split()]
+    held = [(int(d.rstrip("~*!")), float(b)) for d, b in held if d != "-" and float(b) >= 1]
+
+    def rub(r):
+        chord = {pitch(0, scale, r + d) % 12 for d in tones}
+        return sum(b for d, b in held if any((pitch(0, scale, d) - c) % 12 in (1, 11) for c in chord))
+
+    return min(roots, key=rub)
+
+
 def caravan():
     """A slow evening tune: lute and flute take turns over a drone."""
     bpm, root = 63, 50
@@ -245,25 +258,13 @@ def bazaar():
     plan = [None, ("s", c), ("l", a), ("l", a_end), ("s", c), ("l", b), ("l", b_end), ("both", a), ("s", b), ("l", c),
             ("l", b), ("both", b_end), ("s", a), ("both", a_end), None]
     roots = [0, 0, 1, 0, 0, 3, 1, 0]
-
-    def under(phrase, usual):
-        """The chord for a bar: the usual one, unless a long note rubs against it."""
-        held = [w.split(":") for w in phrase.split()]
-        held = [(int(d.rstrip("~*!")), float(b)) for d, b in held if d != "-" and float(b) >= 1]
-
-        def rub(r):
-            chord = {pitch(0, HIJAZ, r + d) % 12 for d in (0, 4)}
-            return sum(b for d, b in held if any((pitch(0, HIJAZ, d) - c) % 12 in (1, 11) for c in chord))
-
-        return min([usual, 0, 3, 1], key=rub)
-
     at = 0
     for part, step in enumerate(plan):
         for i in range(4):
             t = at + i * bar
             r = roots[(part % 2) * 4 + i]
             if step:
-                r = under(step[1][i], r)
+                r = under(step[1][i], HIJAZ, [r, 0, 3, 1])
             if step:
                 who, tune = step
                 if who in ("l", "both"):
@@ -337,7 +338,93 @@ def mountains():
     }, bpm, 2.8, "mountains", at + 6)
 
 
+def garden():
+    """An afternoon in a walled garden: harp and flute, in a slow six."""
+    bpm, root = 84, 53
+    ney, harp, santur, cello, pad = (Hand(root, KAFI, s) for s in range(30, 35))
+    a = ["4:2 5:1 4:2 2:1", "3*:2 2:1 1:3", "2:1 3:1 4:1 6~:2 5:1", "4:4 -:2"]
+    a_end = ["4:2 5:1 4:2 2:1", "3*:2 2:1 1:2 0:1", "-1:1 0:1 1:1 2~:2 1:1", "0:4 -:2"]
+    b = ["7~:3 6:2 5:1", "6*:2 5:1 4:3", "5:1 4:1 3:1 4~:2 2:1", "3:2 2:1 1:2 -:1"]
+    c = ["0:1 2:1 4:1 7:2 6:1", "5:1 4:1 5:1 4:3", "3:1 2:1 3:1 5~:2 4:1", "2:2 1:1 0:2 -:1"]
+    plan = [None, ("n", a), ("n", a_end), ("s", c), ("n", b), ("n", a_end), None, ("s", a), ("s", b), ("both", c),
+            ("n", b), ("both", a_end), None]
+    roots = [0, 3, 2, 0, 0, 6, 3, 0]
+    at = 0
+    for part, step in enumerate(plan):
+        for i in range(4):
+            t = at + i * 6
+            r = roots[(part % 2) * 4 + i]
+            if step:
+                who, tune = step
+                r = under(tune[i], KAFI, [r, 0, 3, 6, 2], (0, 2, 4))
+                if who in ("n", "both"):
+                    ney.line(t, tune[i], loud=0.58, up=7, ring=1.03)
+                if who in ("s", "both"):
+                    santur.line(t, tune[i], loud=0.52, up=7, ring=1.7, graces=who == "s")
+            for k, d in enumerate([-7, -3, 0, 2, 0, -3] if i % 2 else [-7, -3, 0, 4, 2, 0]):
+                harp.add(t + k, r + d, 2.6, 0.44 if k % 3 == 0 else 0.34, loose=0.02)
+            cello.add(t, r - 7, 6.2, 0.45)
+            for d in (0, 2, 4):
+                pad.add(t, r + d - 7, 6.3, 0.36)
+        at += 24
+    for k, d in enumerate((-7, -3, 0, 2, 4, 7)):
+        harp.add(at + k * 0.14, d, 7, 0.45)
+    mix({
+        "ney": (ney.notes, NEY, 0.7, 0.1, 0.55, 250, 4300),
+        "harp": (harp.notes, HARP, 0.8, -0.25, 0.45, 70, 5200),
+        "santur": (santur.notes, SANTUR, 0.55, 0.35, 0.5, 200, 5200),
+        "cello": (cello.notes, CELLO, 0.32, -0.05, 0.4, 60, 1700),
+        "pad": (pad.notes, STRINGS, 0.34, 0, 0.6, 130, 1900),
+    }, bpm, 2.9, "garden", at + 7)
+
+
+def campfire():
+    """Night on the road: a plucked tune over a soft frame drum."""
+    bpm, root = 76, 45
+    lute, second, bass, pad = (Hand(root, BHAIRAVI, s) for s in range(40, 44))
+    drum = Hand(0, list(range(12)), 44)
+    a = ["7:1 9:.5 8:.5 7:1 6:1", "7*:1.5 6:.5 4:2", "5:.5 6:.5 7:1 6*:1 5:.5 4:.5", "4!:3 -:1"]
+    a_end = ["7:1 9:.5 8:.5 7:1 6:1", "7*:1.5 6:.5 4:2", "3:.5 4:.5 5:1 4*:1 3:.5 2:.5", "0!:3 -:1"]
+    b = ["11~:2 10:.5 9:.5 10:1", "9*:1.5 8:.5 7:2", "9:.5 8:.5 7:.5 6:.5 7:1 5:1", "4!:3 -:1"]
+    c = ["4:.5 5:.5 4:1 2:.5 3:.5 4:1", "3*:1 2:.5 1:.5 2:2", "2:.5 3:.5 4:.5 5:.5 4:1 3:1", "2:1 1:1 0:2"]
+    plan = [None, ("l", a), ("l", a_end), ("s", c), ("l", b), ("l", a_end), ("s", c), ("both", a), ("l", b),
+            ("s", b), ("both", a_end), None]
+    roots = [0, 0, 3, 0, 2, 0, 5, 0]
+    at = 0
+    for part, step in enumerate(plan):
+        for i in range(4):
+            t = at + i * 4
+            r = roots[(part % 2) * 4 + i]
+            if step:
+                who, tune = step
+                r = under(tune[i], BHAIRAVI, [r, 0, 3, 2, 5])
+                if who in ("l", "both"):
+                    lute.line(t, tune[i], loud=0.64, ring=1.5)
+                if who in ("s", "both"):
+                    second.line(t, tune[i], loud=0.5, up=7 if who == "s" else 0, ring=1.5, graces=who == "s")
+            if not step or step[0] == "l":
+                for k, d in enumerate([0, 4, 7, 9, 7, 4, 7, 4]):
+                    second.add(t + k * 0.5, r + d, 1.2, 0.28 if k else 0.38)
+            bass.add(t, r, 2.2, 0.55)
+            bass.add(t + 2.5, r + 4 if i % 2 else r, 1.3, 0.42)
+            for d in (0, 4, 7):
+                pad.add(t, r + d, 4.2, 0.36)
+            for k, key, v in [(0, 64, .55), (1.5, 63, .3), (2, 64, .4), (3, 63, .34), (3.5, 62, .22)]:
+                drum.notes.append((t + k + drum.rng.gauss(0, .01), key, .4, v * drum.rng.uniform(.85, 1.08), 0))
+        at += 16
+    for hand, d in ((lute, 0), (lute, 4), (second, 7), (bass, 0)):
+        hand.add(at, d, 5, 0.5)
+    mix({
+        "lute": (lute.notes, NYLON, 1.0, -0.15, 0.4, 80, 5600),
+        "twang": (lute.notes, SITAR, 0.24, -0.05, 0.45, 300, 4800),
+        "second": (second.notes, SANTUR, 0.5, 0.35, 0.5, 200, 5000),
+        "bass": (bass.notes, NYLON, 0.55, 0, 0.2, 45, 1400),
+        "pad": (pad.notes, STRINGS, 0.3, 0, 0.6, 130, 1700),
+        "drum": (drum.notes, DRUMS, 0.4, 0.1, 0.35, 60, 3800),
+    }, bpm, 2.4, "campfire", at + 5)
+
+
 if __name__ == "__main__":
-    tunes = {f.__name__: f for f in (caravan, bazaar, mountains)}
+    tunes = {f.__name__: f for f in (caravan, bazaar, mountains, garden, campfire)}
     for name in sys.argv[1:] or tunes:
         tunes[name]()
