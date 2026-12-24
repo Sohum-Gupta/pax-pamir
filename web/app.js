@@ -23,6 +23,7 @@ import {
   retry,
 } from "../game/lesson.js";
 import { pickMove } from "../game/policy.js";
+import { forward, framesOf, record, rewind, startTape } from "./tape.js";
 import { viewFor } from "../game/view.js";
 import { buildBoard, drawBoard, strike } from "./board.js";
 import {
@@ -92,6 +93,7 @@ const canHover = matchMedia("(hover: hover)");
 const narrow = matchMedia("(max-width: 999px)");
 
 let session = null; // the game on this device
+let tape = null; // its choices since the deal; games from older versions lack it
 let room = null; // the online table, as the server last described it
 let line = null; // { id, key, stop, up } of the online table
 let replay = null; // { frames, at, playing } while looking back
@@ -131,7 +133,8 @@ function look() {
     view = shown.view;
   } else if (replay) {
     const { view: then, log } = replay.frames[replay.at];
-    view = { ...then, seat, log: room.view.log.slice(0, log) };
+    const all = room ? room.view.log : viewFor(session.game, seat).log;
+    view = { ...then, seat, log: all.slice(0, log) };
   } else view = room ? room.view : viewFor(session.game, seat);
   if (view.log.length !== had) since = had;
 }
@@ -415,13 +418,7 @@ function advance() {
   if (seats[actor].bot) {
     timer = setTimeout(
       () =>
-        change(
-          play(
-            session,
-            actor,
-            pickMove(session.game, Math.random, seats[actor].level),
-          ),
-        ),
+        make(actor, pickMove(session.game, Math.random, seats[actor].level)),
       hurry ? 0 : held ? REVEAL_DELAY : BOT_DELAY,
     );
     return;
@@ -435,11 +432,24 @@ function advance() {
   showNeeded();
 }
 
+/** Makes a move in a game on this device. */
+function make(p, id) {
+  const next = play(session, p, id);
+  tape &&= record(tape, p, id);
+  change(next);
+}
+/** Takes a move back or makes it again. */
+function wind(travel, turn) {
+  const next = travel(session, seat);
+  tape &&= turn(tape);
+  change(next);
+}
+
 const choose = (id) => {
   if (lesson) return learn("pick", { choice: id });
   if (id === "end") seenLog = view.log.length;
   if (room) return send("move", { choice: id });
-  change(play(session, seat, id));
+  make(seat, id);
 };
 
 /** On a phone, open the tab that holds what has to be clicked next. */
@@ -624,7 +634,7 @@ function showCheck(lines) {
   hush(4);
   lines
     .at(-1)
-    .check.points.forEach((n, p) => n && hear("point", 1.25 + 0.22 * p));
+    .check.points.forEach((n, p) => n && hear("point", 0.7 + 0.14 * p));
   sheet(`<div class="council">${html}</div>`, {
     close: "Continue",
     then: () => (view.phase === "over" ? showResult() : advance()),
@@ -656,7 +666,7 @@ function showResult() {
     {
       then: () => {},
       extra:
-        (room ? button("replay", "Watch the replay") : "") +
+        (room || tape ? button("replay", "Watch the replay") : "") +
         button("new", room ? "Leave the table" : "New game"),
     },
   );
@@ -705,7 +715,8 @@ const menuSheet = () =>
             button("device", "Play on another device") +
             button("record", "Save a game record") +
             button("new", "Leave the table")
-          : button("new", "New game")
+          : (tape ? button("replay", "Replay the game") : "") +
+            button("new", "New game")
     }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. <span class="keys">Keys: C chat, L log, R replay, T clock, U undo, M sound.</span></p>' : ""}${CREDITS}`,
   );
 function marketSheet() {
@@ -846,6 +857,7 @@ function deal(list, options = {}) {
       options,
     ),
   );
+  tape = startTape(session.game);
   seat = seats.findIndex((x) => !x.bot);
   seenLog = 0;
   open();
@@ -864,7 +876,7 @@ function store() {
   try {
     localStorage.setItem(
       STORE,
-      JSON.stringify({ save: save(session), seats, seat, seenLog }),
+      JSON.stringify({ save: save(session), tape, seats, seat, seenLog }),
     );
   } catch {
     // Private windows may refuse storage; the game still works.
@@ -1211,8 +1223,11 @@ function drawChat() {
 
 async function openReplay() {
   try {
-    const { frames } = await api(`rooms/${line.id}/replay`, { key: line.key });
-    if (!frames.length || !room) return;
+    const { frames } = room
+      ? await api(`rooms/${line.id}/replay`, { key: line.key })
+      : { frames: framesOf(tape) };
+    if (!frames.length || !(room || session)) return;
+    clearTimeout(timer);
     replay = { frames, at: 0, playing: false };
     afterSheet = null;
     $("#sheet").close();
@@ -1257,6 +1272,7 @@ const REPLAY = {
     clearTimeout(timer);
     replay = null;
     render();
+    if (!room) advance();
   },
 };
 
@@ -1354,8 +1370,8 @@ function tab(name) {
 const DO = {
   choose,
   tab,
-  undo: () => (room ? send("undo") : change(undo(session, seat))),
-  redo: () => (room ? send("redo") : change(redo(session, seat))),
+  undo: () => (room ? send("undo") : wind(undo, rewind)),
+  redo: () => (room ? send("redo") : wind(redo, forward)),
   cancel() {
     focus = null;
     hear("lift");
@@ -1509,7 +1525,7 @@ const DO = {
   replay: (what) => (what ? REPLAY[what]() : openReplay()),
   resume() {
     leave();
-    ({ session, seats, seat, seenLog } = stored());
+    ({ session, tape = null, seats, seat, seenLog } = stored());
     if (people() > 1 && !seats[actorOf(session.game)].bot)
       return passTo(actorOf(session.game));
     open();
@@ -1607,12 +1623,12 @@ document.addEventListener("keydown", (event) => {
   }
   if (key === "l") logSheet();
   if (key === "u" && current().mine && travel().undo) DO.undo();
+  if (key === "r" && !lesson && (room || tape)) openReplay();
   if (!room) return;
   if (key === "c") {
     event.preventDefault();
     DO.chat();
   }
-  if (key === "r") openReplay();
   if (key === "t" && room.status === "playing") DO.timers();
 });
 
