@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -15,3 +16,43 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+  # Whole games in real browsers. Safari runs only when asked for, from the
+  # Actions page, because macOS machines use up free minutes ten times faster.
+  browsers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm run test:browser -- ${{ matrix.browser }}
+        env:
+          SHOTS: ${{ runner.temp }}
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: screenshots-${{ matrix.browser }}
+          path: ${{ runner.temp }}/*.png
+  safari:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo safaridriver --enable
+      - run: npm run test:browser -- safari
+        env:
+          SHOTS: ${{ runner.temp }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-safari
+          path: ${{ runner.temp }}/*.png

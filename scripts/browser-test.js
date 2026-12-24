@@ -58,8 +58,8 @@ const KINDS = {
 const kind = KINDS[which];
 if (!kind) throw new Error(`Unknown browser: ${which}`);
 
-const PORT = 3977;
-const DRIVER_PORT = 4977;
+const PORT = Number(process.env.PORT ?? 3977);
+const DRIVER_PORT = PORT + 1000;
 const home = `http://localhost:${PORT}/`;
 const data = mkdtempSync(join(tmpdir(), "pax-pamir-"));
 const server = spawn(
@@ -212,6 +212,7 @@ const NEXT = `
   return tabs.length ? css(pick(tabs)) : "wait";`;
 
 const failures = [];
+const recent = []; // the last clicks, to explain a game that gets stuck
 async function inspect(where) {
   for (const problem of await run(INSPECT)) {
     if (failures.some((f) => f.includes(problem))) continue;
@@ -223,6 +224,8 @@ async function inspect(where) {
 async function playOn(where, limit = 3000, local = true) {
   let clicks = 0;
   let idle = 0;
+  let saved = "";
+  let still = 0; // clicks since the game last moved on
   for (; clicks < limit;) {
     const next = await run(NEXT, Math.random(), Math.random(), local);
     if (next === "over") return { clicks, over: true };
@@ -232,6 +235,12 @@ async function playOn(where, limit = 3000, local = true) {
       continue;
     }
     try {
+      recent.push(
+        await run(
+          `const el = document.querySelector("[data-now]"); return (el?.dataset.do ?? el?.dataset.key) + " | " + document.querySelector("#prompt").innerText.slice(0, 90).replaceAll("\\n", " ");`,
+        ),
+      );
+      if (recent.length > 8) recent.shift();
       await click(next);
       clicks++;
       idle = 0;
@@ -245,6 +254,15 @@ async function playOn(where, limit = 3000, local = true) {
       )
         throw error;
     }
+    const now = await run(
+      'return localStorage.getItem("pax-pamir-table") ?? ""',
+    );
+    still = now === saved ? still + 1 : 0;
+    saved = now;
+    if (local && still > 150)
+      throw new Error(
+        `${where}: stuck. Last clicks:\n    ${recent.join("\n    ")}`,
+      );
     if (clicks % 5 === 0) await inspect(where);
     if (clicks === 60) await shot(where.replaceAll(" ", "-"));
   }

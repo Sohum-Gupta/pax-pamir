@@ -21,6 +21,9 @@ The table's pictures:
   [Pax Pamir card maker](https://github.com/Matthieuhakim/custom-pax-pamir),
   which took them from the same files.
 
+The fonts in `web/fonts/` are Alegreya Sans and Libre Baskerville, under the SIL
+Open Font License in the same folder.
+
 The code is our own, under the MIT license in [LICENSE](LICENSE). It was written
 with help from:
 

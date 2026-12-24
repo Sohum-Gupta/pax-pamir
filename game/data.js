@@ -45,7 +45,7 @@ export const CARDS = Object.fromEntries([
       check: e.ifPurchased.key === "dominance-check",
       name: [
         ...new Set(
-          [e.ifDiscarded, e.ifPurchased].map((x) => x.title ?? x.text),
+          [e.ifDiscarded, e.ifPurchased].flatMap((x) => x.title ?? []),
         ),
       ].join(" / "),
     },
