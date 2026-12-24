@@ -3,3 +3,61 @@
 A fan-made digital version of Pax Pamir: Second Edition, to play at home with
 friends. Non-commercial, and not affiliated with or endorsed by the publisher.
 See [CREDITS.md](CREDITS.md) for the designers, sources and licenses.
+
+The rules engine is here: 2 to 5 players, all 100 court cards and all 16
+events. The table you play on comes next.
+
+```sh
+npm test                  # every card, every ruling, random full games
+npm run simulate -- 100   # 100 random games for each player count
+```
+
+It needs Node 22 or newer and has no dependencies.
+
+## Using the engine
+
+```js
+import { createGame } from "./game/engine.js";
+import { startSession, play, undo } from "./game/history.js";
+import { viewFor } from "./game/view.js";
+
+let session = startSession(createGame(["Ana", "Ben", "Cy"]));
+const view = viewFor(session.game, 0); // all that seat 0 may see
+// Seat 0's view.decision is { actor, type, title, choices: [{ id, label, ... }] }.
+session = play(session, view.decision.actor, "loyalty:afghan");
+session = undo(session, 0); // refused once another player can act
+```
+
+A client only ever sends back the `id` of a choice it was offered. Send clients
+`viewFor`, never the game itself, which holds the deck and every hand.
+
+| File                 | What it does                                             |
+| -------------------- | -------------------------------------------------------- |
+| `game/engine.js`     | Setup, turns and actions, as a stack of unfinished tasks |
+| `game/state.js`      | Questions about a position: rulers, prices, influence    |
+| `game/abilities.js`  | One entry for each court card with a special ability     |
+| `game/events.js`     | One entry for each event                                 |
+| `game/view.js`       | What each seat may see                                   |
+| `game/history.js`    | Undo, redo and saving                                    |
+| `game/invariants.js` | Checks after every move that nothing appears or vanishes |
+| `data/cards.json`    | Card data, and the checks each card must pass            |
+
+## Options
+
+`createGame(names, options, seed)` takes these. The first value is the default.
+
+| Option                  | Values               | Meaning                                                                                                                   |
+| ----------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `openHands`             | `false`, `true`      | Show every hand to every player                                                                                           |
+| `spyTrack`              | `rulebook`, `online` | How courts join for spies with 3 or more players: as we read the rulebook, or as Rally the Troops and Board Game Arena do |
+| `claimTaxesEmptyCourts` | `false`, `true`      | Let Claim of Ancient Lineage tax a player with no court cards                                                             |
+
+## Rulings the rulebook leaves open
+
+- Pieces removed in one battle leave together. Overthrows and Safe Houses are
+  settled once the attacker has finished.
+- After a bribe offer is refused, only a higher offer can be made for the same
+  thing that turn.
+- Infrastructure needs at least one paid block, and its extra block is not
+  optional.
+- A piece reused from the board counts as placed this turn, like any other.
