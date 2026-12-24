@@ -2,6 +2,8 @@
 // hastily and with some noise so that they see all sorts of positions. The weights are then
 // fitted so that the chances they give agree best with who went on to win, and
 // the next round plays with the new weights.
+// Weights that fit better do not always play better, so let `npm run duel`
+// decide whether to keep them.
 // Usage: npm run train -- [rounds] [games per round]
 import { readFileSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -24,7 +26,10 @@ const LONGEST = 500; // steps; a game that takes longer is going in circles
 /** One game, as `{ seats, winners }` for the position at the start of each turn. */
 function practice(seed) {
   const rng = seeded(seed);
-  const names = ["A", "B", "C", "D", "E"].slice(0, TABLES[seed % 8]);
+  const names = ["A", "B", "C", "D", "E"].slice(
+    0,
+    TABLES[Math.imul(seed, 2654435761) >>> 29],
+  );
   const slips = rng() * 0.12;
   const noise = names.map(() => rng() * 2);
   const o = settings({

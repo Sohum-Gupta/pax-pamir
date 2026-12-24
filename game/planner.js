@@ -5,23 +5,31 @@
 // `judge(s, p)` says how good a position is for seat `p`; see value.js.
 import { actorOf, decision, preview } from "./engine.js";
 import { imagine } from "./guess.js";
+import { hasBought, restless } from "./state.js";
 import { judge as learned } from "./value.js";
 
 // `budget` is the number of positions looked at for one decision. It is a count
 // and not a time, so that the same position always gets the same answer.
 const DEFAULTS = {
-  budget: 6000,
+  budget: 3000,
   worlds: 2, // imagined decks to try each turn against
-  plans: 6, // turns that rivals get to answer
-  width: 5, // lines kept after each action of a turn
+  plans: 5, // turns that rivals get to answer
+  width: 4, // lines kept after each action of a turn
   depth: 5, // actions in one turn, bonus actions included
   idle: 0.3, // what an unused action costs, so that a game never stands still
   prior: 0.3,
   judge: learned,
 };
-export const settings = (options) => ({ ...DEFAULTS, ...options, spent: 0 });
+export const settings = (options) => ({
+  ...DEFAULTS,
+  ...options,
+  spent: 0,
+  hurry: 0,
+});
 const MAX_STEPS = 40; // decisions that one action can lead to
 const END = { id: "end" };
+// What an action has to be worth, so that none is taken for nothing.
+const BOTHER = 0.03;
 // How sure a seat is about a rival's answer: the smaller, the surer.
 const DOUBT = 0.7;
 
@@ -104,6 +112,8 @@ function haggle(s, p, o) {
     const deal = agreed(s, p, to, offer, o);
     const yes = sure(o.judge(deal, to) - theirs);
     const value = yes * o.judge(deal, p) + (1 - yes) * mine;
+    // Nobody likes to be asked for what they would never give.
+    if (pay && yes < 0.35) continue;
     if (value > top.value) top = { id: offer.id, value };
   }
   return top.id;
@@ -123,6 +133,7 @@ function answer(s, p, o) {
 export function greedy(s, o) {
   const p = actorOf(s);
   if (s.pending[0].type === "bribe") return quickBribe(s, p, o);
+  if (s.pending[0].type === "move") return march(s, p, o);
   const { choices } = decision(s, p);
   if (choices.length === 1) return step(s, p, choices[0], o);
   // Of two equal choices, doing something beats stopping.
@@ -130,6 +141,32 @@ export function greedy(s, o) {
     choices.map((c) => ({ c, s: step(s, p, c, o) })),
     (x) => o.judge(x.s, p) + (x.c.id === "done" ? 0 : 0.01),
   ).s;
+}
+/**
+ * A whole move action. A piece may have to pass through a useless place to get
+ * somewhere, and pieces that gain nothing by moving had better stay.
+ */
+function march(s, p, o) {
+  const rated = (x, moves) => ({ s: x, v: o.judge(x, p) - 0.02 * moves });
+  const stop = (x) => step(x, p, { id: "done" }, o);
+  let top = rated(stop(s), 0);
+  let lines = [s];
+  for (let moves = 1; lines.length; moves++) {
+    const next = lines.flatMap((line) =>
+      decision(line, p)
+        .choices.filter((c) => c.id !== "done")
+        .map((c) => rated(step(line, p, c, o), moves)),
+    );
+    next.sort((a, b) => b.v - a.v);
+    if (next.length && next[0].v > top.v) top = next[0];
+    lines = next
+      .map((x) => x.s)
+      .filter((x) => x.phase !== "over" && x.pending[0].type === "move")
+      .slice(0, 3);
+  }
+  return top.s.phase !== "over" && top.s.pending[0].type === "move"
+    ? stop(top.s)
+    : top.s;
 }
 /** Follows an action, or a cleanup, to its end. */
 function settle(s, o) {
@@ -160,13 +197,17 @@ function actions(s, p, o) {
 /** What a position is worth to the player whose turn it is. */
 const standing = (s, p, o) =>
   o.judge(s, p) -
-  (s.phase !== "over" && s.turn.p === p ? o.idle * s.turn.actions : 0);
+  (s.phase !== "over" && s.turn.p === p ? o.idle * s.turn.actions : 0) +
+  (o.hurry && hasBought(s) ? o.hurry : 0);
 
 /** A short-sighted turn, for guessing what the others will do. */
 export function quickTurn(s, o) {
   const p = actorOf(s);
   while (atMain(s) && actorOf(s) === p) {
-    const next = best([{ s }, ...actions(s, p, o)], (a) => standing(a.s, p, o));
+    const next = best(
+      [{ s }, ...actions(s, p, o)],
+      (a) => standing(a.s, p, o) - (a.s === s ? 0 : BOTHER),
+    );
     if (next.s === s) return settle(step(s, p, END, o), o);
     s = next.s;
   }
@@ -183,7 +224,7 @@ function turns(start, p, first, o, { width, depth } = o) {
       actions(line.s, p, o).map((a) => ({
         s: a.s,
         first: line.first ?? a.id,
-        value: standing(a.s, p, o),
+        value: standing(a.s, p, o) - BOTHER * (i + 1),
       })),
     );
     // The same actions in another order make the same position.
@@ -200,19 +241,6 @@ function turns(start, p, first, o, { width, depth } = o) {
   return all;
 }
 
-/**
- * Two players can tax each other for ever while the market stands still. After
- * two rounds in which nobody bought a card, turns that buy one look better and
- * better.
- */
-function restless(s) {
-  const from = s.log.findLastIndex((e) => e.price !== undefined);
-  const turns = s.log.slice(from + 1).filter((e) => e.start).length;
-  return Math.max(0, turns - 2 * s.players.length);
-}
-const bought = (s) =>
-  s.phase === "over" || s.market.some((row) => row.some((slot) => !slot.card));
-
 /** Ends the turn in an imagined world, up to the next turn of seat `p`. */
 function playOn(s, world, p, o) {
   if (s.phase === "over") return s;
@@ -225,10 +253,14 @@ function playOn(s, world, p, o) {
   return s;
 }
 
+const friends = (s, coalition) =>
+  s.players.filter((pl) => pl.loyalty === coalition).length;
+
 /** The best of all plans that start with one of these choices. */
 function choosePlan(state, p, { choices, type }, rng, o) {
   const worlds = Array.from({ length: o.worlds }, () => imagine(state, p, rng));
   const [s] = worlds;
+  o.hurry = restless(state);
   let plans;
   if (type === "main") plans = turns(s, p, null, o);
   else {
@@ -236,18 +268,32 @@ function choosePlan(state, p, { choices, type }, rng, o) {
     plans = choices.flatMap((c) => {
       const after = settle(step(s, p, c, o), o);
       return state.turn.p === p
-        ? turns(after, p, c.id, o, brief)
-        : [{ s: after, first: c.id, value: standing(after, p, o) }];
+        ? turns(after, p, c.id, o, brief).map((plan) => ({
+            ...plan,
+            // Pieces that gain nothing by moving stay where they are, but a
+            // battle that has begun is worth winning.
+            fuss: (type === "move") === (c.id !== "done") ? 0.05 : 0,
+          }))
+        : [
+            {
+              s: after,
+              first: c.id,
+              value: standing(after, p, o),
+              // The first loyalty hardly matters yet, but a table where all
+              // choose the same is dull.
+              fuss: c.coalition
+                ? 1.5 * rng() + 1.2 * friends(s, c.coalition)
+                : 0,
+            },
+          ];
     });
   }
-  const hurry = restless(state);
-  const urge = (plan) => (hurry && bought(plan.s) ? hurry : 0);
   plans = plans
-    .map((plan) => ({ ...plan, value: plan.value + urge(plan) }))
+    .map((plan) => ({ ...plan, value: plan.value - (plan.fuss ?? 0) }))
     .sort((a, b) => b.value - a.value)
     .slice(0, o.plans);
-  if (plans.every((x) => x.first === plans[0].first) && !o.whole)
-    return plans[0];
+  const same = plans.every((x) => x.first === plans[0].first);
+  if (plans.length === 1 || (same && !o.whole)) return plans[0];
 
   const totals = plans.map(() => 0);
   let n = 0;
@@ -261,7 +307,11 @@ function choosePlan(state, p, { choices, type }, rng, o) {
   return best(
     plans.map((plan, i) => ({
       ...plan,
-      value: totals[i] / n + o.prior * plan.value + urge(plan),
+      value:
+        totals[i] / n +
+        o.prior * plan.value -
+        (plan.fuss ?? 0) +
+        (hasBought(plan.s) ? o.hurry : 0),
     })),
     (plan) => plan.value,
   );
@@ -285,7 +335,9 @@ export function takeTurn(state, rng, options = {}) {
   const o = settings({ ...options, whole: true });
   const p = actorOf(state);
   const { s } = choosePlan(state, p, decision(state, p), rng, o);
-  const real = { ...s, deck: state.deck, unused: state.unused };
+  // Back from the imagined world, where the past was left out.
+  const { deck, unused, log } = state;
+  const real = { ...s, deck, unused, log: [...log, ...s.log] };
   if (!atMain(real) || actorOf(real) !== p) return real;
   return settle(step(real, p, END, o), o);
 }

@@ -5,7 +5,8 @@ import { randomChoice, seeded } from "../game/autoplay.js";
 import { CARDS, CHECKS } from "../game/data.js";
 import { actorOf, createGame, transition } from "../game/engine.js";
 import { think } from "../game/planner.js";
-import { pickMove } from "../game/policy.js";
+import { LEVELS, pickMove } from "../game/policy.js";
+import { WEIGHTS, facts, judge } from "../game/value.js";
 import { act, market, put, table, task } from "./helpers.js";
 
 const NAMES = ["A", "B", "C", "D", "E"];
@@ -25,13 +26,19 @@ test("the hard player never stands still, and wins against chance", () => {
     assert.deepEqual(s.result.winners, [0]);
   }
 });
-test("the hard player buys sooner or later, so that games end", () => {
-  // Nothing but taxing each other, for ten rounds.
+test("no computer player lets the market stand still for ever", () => {
+  // Nothing but ended turns, for ten rounds.
   let s = table([{ loyalty: "afghan" }, { loyalty: "british" }]);
   for (let i = 0; i < 20; i++) s = act(s, "end");
-  const before = s.log.length;
-  while (actorOf(s) === 0) s = act(s, pickMove(s, seeded(1)));
-  assert.ok(s.log.slice(before).some((e) => e.price !== undefined));
+  for (const level of LEVELS) {
+    let now = s;
+    while (actorOf(now) === 0) now = act(now, pickMove(now, seeded(1), level));
+    const news = now.log.slice(s.log.length);
+    assert.ok(
+      news.some((e) => e.price !== undefined),
+      level,
+    );
+  }
 });
 test("the hard player keeps to its budget with five at the table", () => {
   const rng = seeded(5);
@@ -43,6 +50,15 @@ test("the hard player keeps to its budget with five at the table", () => {
     s = transition(s, actorOf(s), pickMove(s, rng, "easy"));
   }
   assert.ok(most > 500 && most < 12000, `looked at ${most} positions`);
+});
+
+test("chances to win add up, and every fact has its weight", () => {
+  const s = table([{ vp: 3 }, {}, { rupees: 9 }]);
+  for (const f of facts(s))
+    assert.deepEqual(Object.keys(f), Object.keys(WEIGHTS));
+  const chances = [0, 1, 2].map((p) => Math.exp(judge(s, p) / 10));
+  assert.ok(Math.abs(chances.reduce((a, b) => a + b) - 1) < 1e-9);
+  assert.equal(Math.max(...chances), chances[0]);
 });
 
 /** Seat 0 wants to play card 25 (Punjab), where seat 1 rules with two tribes. */
