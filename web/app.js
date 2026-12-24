@@ -1019,6 +1019,7 @@ async function send(action, input = {}) {
   }
 }
 
+let knownAddress = null; // where friends reached the host's computer
 /** Takes up an update from the server. */
 function arrive(next) {
   if (!line || next.id !== line.id) return;
@@ -1045,6 +1046,13 @@ function arrive(next) {
   placeAsks();
   if (old && room.host && !old.host)
     toast("The host is away, so you can run the table until they are back.");
+  if (room.host && room.address && knownAddress !== room.address) {
+    if (knownAddress?.startsWith("https"))
+      toast(
+        "Your friends' address has changed. Send them the table's link again.",
+      );
+    knownAddress = room.address;
+  }
   if (old?.build && old.build !== room.build) {
     if (room.status === "lobby") return location.reload();
     toast("A newer version of the game is out. Reload the page to get it.");
@@ -1579,6 +1587,8 @@ document.addEventListener("change", (event) => {
     );
   if (event.target.dataset.option && room)
     send("options", { options: chosenRules() });
+  const { level } = event.target.dataset;
+  if (level && room) send("level", { seat: +level, level: event.target.value });
 });
 document.addEventListener("click", (event) => {
   clearTimeout(hoverTimer);

@@ -50,7 +50,8 @@ export async function api(path, { key, body } = {}) {
   const marked = body && { once: newKey(), ...body };
   for (let i = 0; ; i++) {
     try {
-      const signal = patience(10_000);
+      // Most answers take a moment. A silent line is given up on soon.
+      const signal = patience(i ? 10_000 : 5000);
       return await once(path, { key, body: marked, signal });
     } catch (error) {
       if (error.status || i === TRIES.length) throw error;
@@ -124,7 +125,7 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
         }
         // One lost answer is common. Only a failed retry is news.
         if (attempt || !navigator.onLine) isDown(true);
-        const wait = Math.min(8000, 400 * 2 ** attempt++);
+        const wait = Math.min(5000, 400 * 2 ** attempt++);
         retry = setTimeout(ask, wait * (0.8 + Math.random() * 0.4));
         return;
       }

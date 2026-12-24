@@ -417,6 +417,18 @@ test("a lesson goes on when the one it waited for leaves", async () => {
   await open();
 });
 
+test("the host chooses how well a computer plays", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "bot");
+  const level = (p, level, seat = 2) => t.act(p, "level", { seat, level });
+  assert.equal((await level(1, "easy")).code, 403);
+  assert.equal((await level(0, "genius")).code, 400);
+  assert.equal((await level(0, "easy", 1)).code, 400);
+  assert.equal((await level(0, "easy")).seats[2].level, "easy");
+  await t.act(0, "start");
+  assert.equal((await level(0, "hard")).code, 409);
+});
+
 test("odd addresses are refused and do not stop the server", async () => {
   for (const path of ["a".repeat(3000), "%", "%00", "app.js/x", "nothing"])
     assert.equal((await fetch(`${base}/web/${path}`)).status, 404);

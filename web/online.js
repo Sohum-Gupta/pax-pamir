@@ -23,12 +23,24 @@ export const rulesHTML = (options) =>
 const isOn = (options, key) =>
   key === "spyTrack" ? options.spyTrack === "online" : options[key];
 
+const levelHTML = (level, p) =>
+  `<select id="level-${p}" data-level="${p}" aria-label="How well this computer plays">${[
+    "easy",
+    "medium",
+    "hard",
+  ]
+    .map(
+      (key) =>
+        `<option value="${key}" ${key === level ? "selected" : ""}>${key[0].toUpperCase() + key.slice(1)}</option>`,
+    )
+    .join("")}</select>`;
+
 export function lobbyHTML(room, link) {
   const { host, seats, me } = room;
   const rows = seats
     .map((x, p) => {
       const note = x.bot
-        ? "Computer"
+        ? `Computer, ${x.level}`
         : p === 0
           ? "Host"
           : x.here
@@ -38,7 +50,7 @@ export function lobbyHTML(room, link) {
         p && (host || p === me)
           ? btn(`remove:${p}`, p === me ? "Leave" : "Remove")
           : "";
-      return `<div class="seat">${chip(p)}<b>${esc(x.name)}${p === me ? " (you)" : ""}</b><span class="note">${note}</span>${out}</div>`;
+      return `<div class="seat">${chip(p)}<b>${esc(x.name)}${p === me ? " (you)" : ""}</b>${x.bot && host ? levelHTML(x.level, p) : `<span class="note">${note}</span>`}${out}</div>`;
     })
     .join("");
   const open = 5 - seats.length;

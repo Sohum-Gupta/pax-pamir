@@ -1,5 +1,6 @@
 // Plays the real page in a real browser: whole games with real clicks, on a
-// laptop, a tablet and a phone-sized window, then an online table with a reload.
+// laptop, a tablet and a phone-sized window, then online tables with a reload,
+// a friend who comes back and a server that crashes.
 // It speaks the WebDriver protocol that every browser vendor ships a driver for,
 // so it needs no packages.
 //
@@ -62,14 +63,16 @@ const PORT = Number(process.env.PORT ?? 3977);
 const DRIVER_PORT = PORT + 1000;
 const home = `http://localhost:${PORT}/`;
 const data = mkdtempSync(join(tmpdir(), "pax-pamir-"));
-const server = spawn(
-  process.execPath,
-  ["--disable-warning=ExperimentalWarning", "server/index.js"],
-  {
-    env: { ...process.env, PORT, DATA_DIR: data },
-    stdio: ["ignore", "ignore", "inherit"],
-  },
-);
+const serve = () =>
+  spawn(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "server/index.js"],
+    {
+      env: { ...process.env, PORT, DATA_DIR: data },
+      stdio: ["ignore", "ignore", "inherit"],
+    },
+  );
+let server = serve();
 const driver = spawn(DRIVER ?? kind.driver, kind.args(DRIVER_PORT), {
   stdio: "ignore",
 });
@@ -342,12 +345,81 @@ async function onlineTable() {
   console.log(`  online table: ${clicks} clicks, a reload, and on it went`);
 }
 
+/**
+ * A friend, played by this script, writes, loses their browser and is let back
+ * in while a window is open. Then the server crashes and comes back.
+ */
+async function friends() {
+  await open("about:blank");
+  await open(home);
+  await until("the start screen", 'return !!document.querySelector("#myname")');
+  await run('document.querySelector("#myname").value = "Tester"');
+  await click("#host .btn.go");
+  const link = await until(
+    "the invitation",
+    'return document.querySelector("#link")?.value',
+  );
+  await run(WATCH);
+  const [, id, invite] = link.match(/#join=(\w+)\.([\w-]+)/);
+  const ask = async (path, body, key) => {
+    const answer = await fetch(`${home}api/rooms/${id}/${path}`, {
+      method: "POST",
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+      body: JSON.stringify(body),
+    });
+    return answer.json();
+  };
+  const { key } = await ask("join", { invite, name: "Friend" });
+  await until(
+    "the friend",
+    'return document.querySelector("#cover").innerText.includes("Friend")',
+  );
+  await click("[data-do=start]");
+  await until("the table", 'return !document.querySelector("#app").hidden');
+  await ask("chat", { text: "Hello there" }, key);
+  await until(
+    "the message",
+    'return document.querySelector("#toasts").innerText.includes("Hello there")',
+  );
+  await click("#prompt [data-do=menu]");
+  const again = { invite, seat: 1, name: "Friend", key: "f".repeat(32) };
+  await ask("ask", again);
+  await until("the question", 'return !!document.querySelector("#asks .go")');
+  await sleep(400); // the window slides in
+  await click("#asks .go");
+  await until("their seat", 'return !document.querySelector("#asks .go")');
+  const { answer } = await ask("ask", again);
+  if (answer !== "in") failures.push(`the friend was not let in: ${answer}`);
+
+  const stopped = new Promise((done) => server.once("exit", done));
+  server.kill("SIGKILL");
+  await stopped;
+  await until(
+    "news of the lost line",
+    'return !document.querySelector("#offline").hidden',
+  );
+  server = serve();
+  await until(
+    "the line to come back",
+    'return document.querySelector("#offline").hidden',
+  );
+  await ask("chat", { text: "Still here" }, again.key);
+  await until(
+    "a message after the crash",
+    'return document.querySelector("#toasts").innerText.includes("Still here")',
+  );
+  for (const problem of await run("return window.problems"))
+    failures.push(`friends: ${problem}`);
+  console.log("  friends: a lost browser and a crashed server, all back");
+}
+
 let code = 0;
 try {
   console.log(await start());
   for (let i = 0; i < games; i++)
     for (const name of Object.keys(SIZES)) await localGame(name);
   await onlineTable();
+  await friends();
 } catch (error) {
   failures.push(error.message);
   await shot("crash").catch(() => {});
