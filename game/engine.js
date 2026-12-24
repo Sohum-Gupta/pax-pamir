@@ -651,7 +651,7 @@ const TASKS = {
       if (c.id.startsWith("offer:")) {
         log(
           s,
-          `${name(s, t.p)} offers ${name(s, t.to)} ${c.amount} of ${rupees(t.amount)} to ${t.action ? `${t.action} with` : "play"} ${cardName(t.card)}.`,
+          `${name(s, t.p)} ${c.amount ? `offers ${name(s, t.to)} ${c.amount} of ${rupees(t.amount)}` : `asks ${name(s, t.to)} to waive ${rupees(t.amount)}`} to ${t.action ? `${t.action} with` : "play"} ${cardName(t.card)}.`,
           { p: t.p, card: t.card },
         );
         push(s, { type: "bribeOffer", p: t.to, offer: c.amount, bribe: t });
