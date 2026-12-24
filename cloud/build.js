@@ -1,5 +1,12 @@
 // Gathers the files a browser may load into cloud/public, for wrangler.
-import { cpSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const at = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -20,4 +27,14 @@ writeFileSync(
   ! Cache-Control
   Cache-Control: public, max-age=86400
 `,
+);
+// Lets an open page notice that a newer version is out.
+const sum = createHash("sha256");
+for (const folder of ["web", "game"])
+  for (const name of readdirSync(at(`../${folder}`)).sort())
+    if (/\.(js|css|html)$/.test(name))
+      sum.update(readFileSync(at(`../${folder}/${name}`)));
+writeFileSync(
+  at("build.json"),
+  JSON.stringify({ build: sum.digest("hex").slice(0, 12) }),
 );

@@ -229,7 +229,7 @@ Pax Pamir is running.
 
 Keep this window open while you play. Closing it stops the game, and your
 tables are still there next time. The friends' address is new each time, so
-let them back in with Menu, Players, New link.
+send them the table's link again: Menu, Players.
 `);
   show();
 });

@@ -46,7 +46,8 @@ missing, and Cloudflare's tunnel program), then opens the table in the browser.
 Invitation links work from anywhere while that window stays open. The address
 comes from a [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/),
 which promises no uptime and changes every time, so players of an unfinished
-game get back in with a new link from the host: Menu, Players, New link.
+game open the table's link again (Menu, Players), choose their seat, and somebody
+at the table lets them in.
 Tables are kept in `~/Library/Application Support/Pax Pamir`. A copy
 made with `git clone` updates itself at every start.
 
@@ -91,6 +92,7 @@ saved file does hold every hand and the deck, so keep it private.
 | `server/store.js` | Saved tables, chat and replays, in SQLite                    |
 | `scripts/play.js` | Hosts from this computer, with a public address              |
 | `web/net.js`      | The browser's live connection, and the seats it holds        |
+| `web/door.js`     | Joining by link, and getting back into a lost seat           |
 | `web/online.js`   | Lobby, clock, chat, replay and players screens               |
 | `game/policy.js`  | The computer player: plans its turn, using public facts only |
 

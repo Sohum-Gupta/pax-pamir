@@ -3,12 +3,14 @@
 //
 //   POST /api/rooms                 open a table        { name }
 //   POST /api/rooms/:id/join        take a seat         { name, invite }
+//   POST /api/rooms/:id/door        who sits there      { invite }
+//   POST /api/rooms/:id/ask         ask for a lost seat { invite, seat, key }
 //   GET  /api/rooms/:id             the table as your seat sees it
 //   GET  /api/rooms/:id/wait?since= the same, once it differs from that stamp
 //   GET  /api/rooms/:id/replay      the public position after every move
 //   POST /api/rooms/:id/:action     see ACTIONS in rooms.js
 //
-// All but the first two need the seat's key: `Authorization: Bearer <key>`.
+// All but the first four need the seat's key: `Authorization: Bearer <key>`.
 import { RuleError } from "../game/engine.js";
 import { Refusal, openRooms } from "./rooms.js";
 
@@ -63,7 +65,8 @@ export function openApi(store, { limits = LIMITS, ...settings } = {}) {
       limit(visitor, "create");
       return rooms.create(input);
     }
-    if (action === "join") return rooms.join(id, input);
+    if (["join", "door", "ask"].includes(action))
+      return rooms[action](id, input);
     return rooms.act(id, key, action, input);
   }
 

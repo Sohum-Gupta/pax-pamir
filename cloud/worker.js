@@ -3,6 +3,7 @@
 // nobody needs it and starts again in an instant, so nothing may live only in
 // memory: moves are saved as they are made, and an alarm wakes it for clocks.
 import { DurableObject } from "cloudflare:workers";
+import { build } from "./build.json";
 import { openApi } from "../server/api.js";
 import { createStore } from "../server/store.js";
 
@@ -24,6 +25,7 @@ export class Tables extends DurableObject {
       { cached: 20 },
     );
     this.#api = openApi(store, {
+      build,
       alwaysOn: true,
       wakeAt: (time) => this.#wakeAt(time),
     });

@@ -10,6 +10,31 @@
     />
     <link rel="icon" href="art/pieces/eagle.svg" />
     <link rel="stylesheet" href="style.css" />
+    <!-- Every module at once, instead of one after another. -->
+    <link rel="modulepreload" href="../game/abilities.js" />
+    <link rel="modulepreload" href="../game/data.js" />
+    <link rel="modulepreload" href="../game/engine.js" />
+    <link rel="modulepreload" href="../game/events.js" />
+    <link rel="modulepreload" href="../game/history.js" />
+    <link rel="modulepreload" href="../game/invariants.js" />
+    <link rel="modulepreload" href="../game/lesson.js" />
+    <link rel="modulepreload" href="../game/policy.js" />
+    <link rel="modulepreload" href="../game/state.js" />
+    <link rel="modulepreload" href="../game/view.js" />
+    <link rel="modulepreload" href="app.js" />
+    <link rel="modulepreload" href="board.js" />
+    <link rel="modulepreload" href="coach.js" />
+    <link rel="modulepreload" href="crops.js" />
+    <link rel="modulepreload" href="door.js" />
+    <link rel="modulepreload" href="lesson.js" />
+    <link rel="modulepreload" href="motion.js" />
+    <link rel="modulepreload" href="net.js" />
+    <link rel="modulepreload" href="online.js" />
+    <link rel="modulepreload" href="panels.js" />
+    <link rel="modulepreload" href="shapes.js" />
+    <link rel="modulepreload" href="sound.js" />
+    <link rel="modulepreload" href="targets.js" />
+    <link rel="modulepreload" href="words.js" />
   </head>
   <body>
     <div id="app" data-tab="market" hidden>
@@ -44,10 +69,14 @@
         <button class="btn go">Send</button>
       </form>
     </aside>
-    <div id="cover"></div>
-    <p id="offline" role="status" hidden>
-      The connection dropped. Reconnecting.
-    </p>
+    <div id="cover">
+      <div class="plaque">
+        <h1>Pax Pamir</h1>
+        <p>Setting the table.</p>
+      </div>
+    </div>
+    <div id="asks" role="status"></div>
+    <div id="offline" role="status" hidden></div>
     <div id="banner" aria-hidden="true"></div>
     <div id="petals" aria-hidden="true" popover="manual"></div>
     <div id="toasts" role="status" popover="manual"></div>

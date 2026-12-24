@@ -1756,6 +1756,39 @@ summary {
   left: 50%;
   bottom: 14px;
   transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+#offline[hidden] {
+  display: none;
+}
+#offline.calm {
+  background: #26221f;
+}
+#asks {
+  position: fixed;
+  z-index: 55;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 24px));
+}
+#asks > div {
+  margin-bottom: 8px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: var(--sheet);
+  color: var(--ink);
+  box-shadow: 0 10px 40px #000a;
+}
+#asks p {
+  margin: 0 0 10px;
+}
+#asks .btn {
+  margin-right: 8px;
 }
 
 /* The lesson, and the coach */
