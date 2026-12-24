@@ -156,3 +156,15 @@ test("nothing a player is sent depends on what they cannot see", () => {
     });
   assert.ok(looked > 100);
 });
+
+test("only the id of an offered choice is a move", () => {
+  const s = createGame(["Ann", "Bo", "Cy"], {}, 5);
+  const p = actorOf(s);
+  const [real] = viewFor(s, p).decision.choices;
+  // A made-up choice, as a changed browser could send it.
+  for (const move of [real, { ...real, id: "loyalty:none" }, null, 0, [], {}])
+    assert.throws(() => play(startSession(s), p, move), {
+      message: "That choice is not available.",
+    });
+  play(startSession(s), p, real.id);
+});
