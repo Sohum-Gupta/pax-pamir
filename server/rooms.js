@@ -513,6 +513,7 @@ export function openRooms(
       for (const [keyHash, who] of doors.get(room.id) ?? [])
         if (who.seat === seat) doors.get(room.id).delete(keyHash);
         else if (who.seat > seat) who.seat--;
+      store.unseat(room.id, seat);
       return change(room, (r) => {
         r.seats.splice(seat, 1);
         if (r.lesson) r.lesson.ready = [];

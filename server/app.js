@@ -3,6 +3,7 @@ import { createReadStream, readFileSync, readdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { extname, join, normalize, sep } from "node:path";
+import { pipeline } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { gzip } from "node:zlib";
@@ -53,8 +54,16 @@ export function createApp({
     response.setHeader("x-frame-options", "SAMEORIGIN");
     const url = URL.parse(request.url, "http://x");
     if (!url) return response.writeHead(400).end();
-    if (!url.pathname.startsWith("/api/"))
-      return serveFile(request, response, url.pathname);
+    if (!url.pathname.startsWith("/api/")) {
+      try {
+        return await serveFile(request, response, url.pathname);
+      } catch {
+        // Such as a name that no file could have. It must not stop the games.
+        return response.headersSent
+          ? response.destroy()
+          : response.writeHead(404).end("Not found");
+      }
+    }
     const gone = new AbortController();
     response.on("close", () => gone.abort());
     const answer = await api.answer({
@@ -120,7 +129,8 @@ function serveFile(request, response, pathname) {
   } catch {
     return refuse();
   }
-  if (path === sep) return response.writeHead(302, { location: "/web/" }).end();
+  if ([sep, `${sep}web`].includes(path))
+    return response.writeHead(302, { location: "/web/" }).end();
   if (path.endsWith(sep)) path += "index.html";
   if (path.includes("\0") || !PUBLIC.includes(path.split(sep)[1]))
     return refuse();
@@ -151,12 +161,14 @@ function serveFile(request, response, pathname) {
   const end = Math.min(stat.size - 1, to ? Number(to) : stat.size - 1);
   if (!(start <= end)) {
     response.writeHead(200, { ...headers, "content-length": stat.size });
-    return createReadStream(file).pipe(response);
+    return send(createReadStream(file), response);
   }
   response.writeHead(206, {
     ...headers,
     "content-range": `bytes ${start}-${end}/${stat.size}`,
     "content-length": end - start + 1,
   });
-  createReadStream(file, { start, end }).pipe(response);
+  send(createReadStream(file, { start, end }), response);
 }
+/** Closes the file too when the visitor leaves halfway, as with long music. */
+const send = (file, response) => pipeline(file, response, () => {});
