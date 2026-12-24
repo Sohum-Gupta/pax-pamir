@@ -973,6 +973,176 @@ td:last-child {
   display: none;
 }
 
+/* Online tables */
+.plaque h2 {
+  margin: 20px 0 6px;
+  font: 700 18px/1.2 var(--serif);
+}
+.seat > b {
+  flex: 1;
+  font-size: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seat .note {
+  color: var(--soft);
+}
+.seat.open {
+  justify-content: space-between;
+  color: var(--soft);
+}
+.tick {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.tick input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--go);
+}
+.plaque .wait {
+  align-self: center;
+  margin: 0;
+  font-weight: 700;
+}
+.field {
+  display: grid;
+  gap: 3px;
+  margin: 10px 0;
+  font-weight: 700;
+}
+.field select {
+  font: 600 17px var(--sans);
+  height: 44px;
+  padding: 0 10px;
+  border: 1.5px solid #0004;
+  border-radius: 6px;
+  background: #fffaf0;
+  color: var(--ink);
+}
+.tag {
+  font: 700 13px/1 var(--sans);
+  padding: 3px 7px;
+  border-radius: 9px;
+  background: var(--paper2);
+  color: var(--soft);
+}
+#clock {
+  font: 700 19px/1 var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+#clock:not(:empty) {
+  padding: 0 6px;
+}
+#clock.low {
+  color: var(--go);
+}
+#scrub {
+  flex: 0 1 300px;
+  height: 44px;
+  accent-color: var(--go);
+}
+.replaying #prompt {
+  box-shadow: 0 0 0 4px var(--glow);
+}
+.replaying .say {
+  max-height: 44px;
+  overflow: auto;
+}
+.unseen {
+  align-self: center;
+  max-width: 16ch;
+  color: #ffffffb0;
+}
+#chat {
+  position: fixed;
+  z-index: 25;
+  right: 12px;
+  top: 12px;
+  bottom: calc(var(--card) + 110px);
+  width: min(350px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  background: var(--sheet);
+  border-radius: 10px;
+  box-shadow: 0 14px 44px #000b;
+}
+#chat header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 8px 8px 14px;
+  font: 700 18px var(--serif);
+}
+#chat ol {
+  flex: 1;
+  list-style: none;
+  margin: 0;
+  padding: 0 8px;
+  overflow-y: auto;
+}
+#chat li {
+  border-left: 5px solid var(--c, transparent);
+  padding: 2px 10px;
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+}
+#chat time {
+  color: var(--soft);
+  font-size: 14px;
+}
+#chat form {
+  display: flex;
+  gap: 6px;
+  padding: 8px;
+}
+#chat input {
+  flex: 1;
+  font: 500 17px var(--sans);
+  padding: 0 10px;
+  border: 1.5px solid #0004;
+  border-radius: 6px;
+  background: #fffaf0;
+  color: var(--ink);
+}
+#toasts {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  width: min(480px, calc(100vw - 24px));
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+#toasts p,
+#offline {
+  margin: 0;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #26221f;
+  color: #fff;
+  font-size: 17px;
+  box-shadow: 0 8px 24px #0009;
+  overflow-wrap: anywhere;
+}
+#toasts .bad,
+#offline {
+  background: #8f1a14;
+}
+#offline {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+}
+
 /* Short and small market tiles */
 @container (max-height: 76px) {
   .name {

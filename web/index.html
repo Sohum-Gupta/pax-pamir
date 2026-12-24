@@ -6,7 +6,7 @@
     <title>Pax Pamir</title>
     <meta
       name="claude:search"
-      content="A playable digital table for the board game Pax Pamir Second Edition, for 2 to 5 players on one device or against simple computer players. A parchment map of six regions sits beside a bazaar market of cards, with rivals along the top and the player's court and hand at the bottom. It looks like a polished strategy game app on blue Persian tile."
+      content="A playable digital table for the board game Pax Pamir Second Edition, for 2 to 5 players, online by link, on one device or against the computer. A parchment map of six regions sits beside a bazaar market of cards, with rivals along the top and the player's court and hand at the bottom. It looks like a polished strategy game app on blue Persian tile."
     />
     <link rel="icon" href="art/pieces/eagle.svg" />
     <link
@@ -33,7 +33,26 @@
         <div id="hand" aria-label="Your hand"></div>
       </section>
     </div>
+    <aside id="chat" aria-label="Chat" hidden>
+      <header>
+        <b>Chat</b><button class="btn" data-do="chat">Close</button>
+      </header>
+      <ol></ol>
+      <form id="say">
+        <input
+          aria-label="Message"
+          maxlength="500"
+          autocomplete="off"
+          placeholder="Write to the table"
+        />
+        <button class="btn go">Send</button>
+      </form>
+    </aside>
     <div id="cover"></div>
+    <p id="offline" role="status" hidden>
+      The connection dropped. Reconnecting.
+    </p>
+    <div id="toasts" role="status"></div>
     <div id="zoom" aria-hidden="true"></div>
     <dialog id="sheet"></dialog>
     <script type="module" src="app.js"></script>

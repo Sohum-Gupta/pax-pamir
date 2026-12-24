@@ -1,0 +1,297 @@
+// Online tables over real HTTP, on a server that is restarted along the way.
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { seeded } from "../game/autoplay.js";
+import { createApp } from "../server/app.js";
+
+const dir = mkdtempSync(join(tmpdir(), "pax-pamir-"));
+let app;
+let base;
+async function open(limits = { create: 1e6, all: 1e6 }) {
+  app = createApp({ dir, limits, botDelay: 1 });
+  await new Promise((done) => app.server.listen(0, "127.0.0.1", done));
+  base = `http://127.0.0.1:${app.server.address().port}`;
+}
+before(open);
+after(async () => {
+  await app.close();
+  rmSync(dir, { recursive: true });
+});
+
+async function call(path, { key, body, headers } = {}) {
+  const response = await fetch(`${base}/api/${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { ...(key && { authorization: `Bearer ${key}` }), ...headers },
+    body: body && JSON.stringify(body),
+  });
+  return { code: response.status, ...(await response.json()) };
+}
+/** A table with these people, as functions that act for each seat. */
+async function table(...names) {
+  const made = await call("rooms", { body: { name: names[0] } });
+  assert.equal(made.code, 201);
+  const { id } = made.room;
+  const keys = [made.key];
+  for (const name of names.slice(1)) {
+    const body = { name, invite: made.invite };
+    const joined = await call(`rooms/${id}/join`, { body });
+    assert.equal(joined.code, 200);
+    keys.push(joined.key);
+  }
+  return {
+    id,
+    keys,
+    invite: made.invite,
+    look: (p) => call(`rooms/${id}`, { key: keys[p] }),
+    act: (p, action, body = {}) =>
+      call(`rooms/${id}/${action}`, { key: keys[p], body }),
+  };
+}
+const until = async (look, good) => {
+  for (let i = 0; i < 500; i++) {
+    const x = await look();
+    if (good(x)) return x;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  assert.fail("This never happened.");
+};
+
+test("seats need the invitation, a free name and an open lobby", async () => {
+  const t = await table("Ana", "Ben");
+  const join = (body) => call(`rooms/${t.id}/join`, { body });
+  assert.equal((await join({ name: "Cy", invite: "wrong" })).code, 403);
+  assert.equal((await join({ name: "ana", invite: t.invite })).code, 409);
+  assert.equal((await join({ name: " ", invite: t.invite })).code, 400);
+  assert.equal((await call(`rooms/${t.id}`)).code, 403);
+  assert.equal((await call("rooms/nope", { key: "x" })).code, 404);
+  assert.equal((await t.act(1, "start")).code, 403);
+  assert.equal((await t.act(1, "constructor")).code, 404);
+  assert.equal((await t.act(0, "start")).code, 200);
+  assert.equal((await join({ name: "Cy", invite: t.invite })).code, 409);
+});
+
+test("the host can change the lobby, and a removed player is out", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "bot");
+  const now = await t.act(0, "options", {
+    options: { openHands: true, junk: 1 },
+  });
+  assert.deepEqual(Object.keys(now.options).sort(), [
+    "claimTaxesEmptyCourts",
+    "openHands",
+    "spyTrack",
+  ]);
+  assert.equal((await t.act(1, "remove", { seat: 2 })).code, 403);
+  const after = await t.act(0, "remove", { seat: 1 });
+  assert.deepEqual(
+    after.seats.map((x) => x.name),
+    ["Ana", "Maya"],
+  );
+  assert.equal((await t.look(1)).code, 403);
+});
+
+test("a whole game keeps hands private and survives a restart", async () => {
+  const t = await table("Ana", "Ben", "Cy");
+  await t.act(0, "start");
+  const rng = seeded(4);
+  let moves = 0;
+  let undone = 0;
+  for (;;) {
+    const views = await Promise.all([0, 1, 2].map(t.look));
+    views.forEach((x, p) => {
+      assert.equal(x.view.seat, p);
+      x.view.players.forEach((pl, q) => assert.equal(!!pl.hand, p === q));
+      for (const secret of ["deck", "rng", "unused", "pending"])
+        assert.ok(!(secret in x.view));
+    });
+    const { actor } = views[0].view.decision;
+    if (actor === null) break;
+    const { move, view } = views[actor];
+    const wrong = (actor + 1) % 3;
+    if (moves % 40 === 0) {
+      const id = view.decision.choices[0].id;
+      const cheat = await t.act(wrong, "move", { move, choice: id });
+      assert.equal(cheat.code, 400);
+      const old = await t.act(actor, "move", { move: move - 1, choice: id });
+      assert.equal(old.code, 409);
+    }
+    if (moves === 60) {
+      await app.close();
+      await open();
+    }
+    // The policy needs only the choices, which are in the view.
+    const choice = pickFrom(view.decision.choices, rng);
+    const next = await t.act(actor, "move", { move, choice });
+    assert.equal(next.code, 200, next.error);
+    moves++;
+    if (moves % 7 === 0 && next.travel.undo) {
+      const back = await t.act(actor, "undo", { move: next.move });
+      assert.equal(back.move, next.move + 1);
+      assert.deepEqual(back.view, view);
+      const again = await t.act(actor, "redo", { move: back.move });
+      assert.deepEqual(again.view, next.view);
+      undone++;
+    }
+  }
+  assert.ok(undone);
+  const last = await t.look(0);
+  assert.equal(last.code, 200);
+  assert.ok(last.view.result.winners.length);
+  const { frames } = await call(`rooms/${t.id}/replay`, { key: t.keys[1] });
+  assert.deepEqual(
+    frames.map((x) => x.n),
+    frames.map((x) => x.n).sort((a, b) => a - b),
+  );
+  const logs = frames.map((x) => x.log);
+  logs.forEach((n, i) => assert.ok(!i || n > logs[i - 1], "frames move on"));
+  assert.equal(logs.at(-1), last.view.log.length);
+  for (const { view } of frames) {
+    assert.ok(view.players.every((pl) => pl.hand === null));
+    assert.deepEqual(view.decision.choices, []);
+  }
+});
+/** Mostly ends turns, so that a game stays short. */
+function pickFrom(choices, rng) {
+  const end = choices.find((c) => c.id === "end");
+  if (end && rng() < 0.55) return end.id;
+  return choices[Math.floor(rng() * choices.length)].id;
+}
+
+test("the stream sends every change to every seat", async () => {
+  const t = await table("Ana", "Ben");
+  const stop = new AbortController();
+  const response = await fetch(`${base}/api/rooms/${t.id}/stream`, {
+    headers: { authorization: `Bearer ${t.keys[1]}` },
+    signal: stop.signal,
+  });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  const next = async (good) => {
+    for (;;) {
+      const found = text
+        .split("\n\n")
+        .slice(0, -1)
+        .filter((x) => x.startsWith("data: "))
+        .map((x) => JSON.parse(x.slice(6)))
+        .find(good);
+      if (found) return found;
+      const { value, done } = await reader.read();
+      assert.ok(!done);
+      text += decoder.decode(value, { stream: true });
+    }
+  };
+  const first = await next(() => true);
+  assert.equal(first.me, 1);
+  assert.deepEqual(
+    first.seats.map((x) => x.here),
+    [false, true],
+  );
+  await t.act(0, "start");
+  await next((x) => x.status === "playing");
+  await t.act(0, "chat", { text: "<b>hello</b>" });
+  const said = await next((x) => x.chat.length);
+  assert.equal(said.chat[0].text, "<b>hello</b>");
+  stop.abort();
+  await until(
+    () => t.look(0),
+    (x) => !x.seats[1].here,
+  );
+});
+
+test("computer seats and stand-ins finish a game by themselves", async () => {
+  const t = await table("Ana");
+  await t.act(0, "bot");
+  await t.act(0, "start");
+  const on = await t.act(0, "auto", { seat: 0, on: true });
+  assert.ok(on.seats[0].auto);
+  await until(
+    () => t.look(0),
+    (x) => x.view.log.length > 12,
+  );
+  const off = await t.act(0, "auto", { seat: 0, on: false });
+  assert.equal(off.code, 200);
+  await until(
+    () => t.look(0),
+    (x) => x.view.decision.actor === 0 && !x.seats[0].auto,
+  );
+  await t.act(0, "auto", { seat: 0, on: true });
+  await until(
+    () => t.look(0),
+    (x) => x.status === "over",
+  );
+});
+
+test("the computer plays on when time runs out, also after a restart", async () => {
+  const t = await table("Ana", "Ben");
+  const config = { turn: 60 };
+  assert.equal((await t.act(1, "timer", { op: "set", config })).code, 403);
+  await t.act(0, "timer", { op: "set", config });
+  let now = await t.act(0, "start");
+  const { actor } = now.view.decision;
+  const real = Date.now;
+  await app.close();
+  try {
+    Date.now = () => real() + 61_000;
+    await open();
+    now = await until(
+      () => t.look(0),
+      (x) => x.move > 0,
+    );
+  } finally {
+    Date.now = real;
+  }
+  assert.match(now.notices[0].text, /ran out of time/);
+  assert.ok(now.view.players[actor].loyalty);
+});
+
+test("a paused table takes no moves until the host resumes it", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "start");
+  await t.act(0, "timer", { op: "pause" });
+  const { view, move } = await t.look(0);
+  const { actor } = view.decision;
+  const seat = await t.look(actor);
+  const choice = seat.view.decision.choices[0].id;
+  assert.equal((await t.act(actor, "move", { move, choice })).code, 409);
+  await t.act(0, "timer", { op: "resume" });
+  assert.equal((await t.act(actor, "move", { move, choice })).code, 200);
+});
+
+test("one address cannot flood the server", async () => {
+  await app.close();
+  await open({ create: 2, all: 5 });
+  const codes = [];
+  for (let i = 0; i < 6; i++) {
+    const { code } = await call("rooms", { body: { name: "Ana" } });
+    codes.push(code);
+  }
+  assert.deepEqual(codes, [201, 201, 429, 429, 429, 429]);
+  await app.close();
+  await open();
+});
+
+test("other sites, broken requests and private files are refused", async () => {
+  const headers = { origin: "https://elsewhere.example" };
+  const body = { name: "Ana" };
+  assert.equal((await call("rooms", { body, headers })).code, 403);
+  const broken = await fetch(`${base}/api/rooms`, {
+    method: "POST",
+    body: "{",
+  });
+  assert.equal(broken.status, 400);
+  const long = { name: "x".repeat(9000) };
+  assert.equal((await call("rooms", { body: long })).code, 413);
+  for (const path of ["server/app.js", "var/pax-pamir.sqlite", "package.json"])
+    assert.equal((await fetch(`${base}/${path}`)).status, 404);
+  const page = await fetch(`${base}/web/`);
+  assert.equal(page.status, 200);
+  const etag = page.headers.get("etag");
+  const again = await fetch(`${base}/web/`, {
+    headers: { "if-none-match": etag },
+  });
+  assert.equal(again.status, 304);
+});

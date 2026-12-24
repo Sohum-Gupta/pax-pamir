@@ -4,17 +4,56 @@ A fan-made digital version of Pax Pamir: Second Edition, to play at home with
 friends. Non-commercial, and not affiliated with or endorsed by the publisher.
 See [CREDITS.md](CREDITS.md) for the designers, sources and licenses.
 
-The table is playable: 2 to 5 players on one device, with the computer filling
-empty seats. All 100 court cards and all 16 events work. Playing from separate
-devices comes next. Computer players only make random legal moves.
+Two to five players, each on their own device, on one shared device, or against
+the computer. All 100 court cards and all 16 events work.
 
 ```sh
 npm start                 # the table, at http://localhost:3000
-npm test                  # every card, every ruling, random full games
+npm test                  # every card, every ruling, random games, the server
 npm run simulate -- 100   # 100 random games for each player count
 ```
 
-It needs Node 22 or newer, a current browser, and has no dependencies.
+It needs Node 22.13 or newer, a current browser, and has no dependencies.
+
+## Playing online
+
+Open a table, send the invitation link, and start once everybody is there. A
+table has a chat, optional turn clocks, undo and redo, and a replay of the whole
+game. Games are saved after every move, so a closed browser or a restarted
+server loses nothing. If somebody has to go, the computer can play their seat.
+
+**At home:** `npm start` also prints an address for devices on the same Wi-Fi.
+Open the table from that address, so that the invitation link works for the
+others too. The computer running it has to stay on.
+
+**On Railway or another host:** deploy this repository; the `Dockerfile` is
+found by itself.
+
+1. Attach a volume at `/data`. Without it, every update erases the games.
+2. Set the health check path to `/api/health`.
+3. Generate a public domain. The port comes from `PORT`.
+4. Keep one replica: the live connections and the SQLite file belong to one
+   process.
+
+| Variable   | Default | Meaning                    |
+| ---------- | ------- | -------------------------- |
+| `PORT`     | `3000`  | Where the server listens   |
+| `DATA_DIR` | `var/`  | Where the tables are saved |
+
+There are no accounts. A seat is a secret key kept in the player's browser, and
+"Play on another device" in the menu gives a link that carries it. The server
+stores only a hash of each key, and sends each seat only what it may see. The
+saved file does hold every hand and the deck, so keep it private.
+
+| File              | What it does                                                 |
+| ----------------- | ------------------------------------------------------------ |
+| `server/app.js`   | The web server and its JSON API                              |
+| `server/rooms.js` | Seats, moves, computer seats and what the host may do        |
+| `server/clock.js` | Turn limits, time banks and running out of time              |
+| `server/store.js` | Saved tables, chat and replays, in one SQLite file           |
+| `web/net.js`      | The browser's live connection, and the seats it holds        |
+| `web/online.js`   | Lobby, clock, chat, replay and players screens               |
+| `game/policy.js`  | The computer player: one step ahead, using public facts only |
 
 ## Using the engine
 
