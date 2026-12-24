@@ -220,7 +220,7 @@ test("computer seats and stand-ins finish a game by themselves", async () => {
   );
 });
 
-test("the computer plays on when time runs out, also after a restart", async () => {
+test("the computer plays on when time runs out, but not for time the server was off", async () => {
   const t = await table("Ana", "Ben");
   const config = { turn: 60 };
   assert.equal((await t.act(1, "timer", { op: "set", config })).code, 403);
@@ -230,8 +230,19 @@ test("the computer plays on when time runs out, also after a restart", async () 
   const real = Date.now;
   await app.close();
   try {
-    Date.now = () => real() + 61_000;
+    Date.now = () => real() + 3_600_000;
     await open();
+    now = await t.look(0);
+    assert.equal(now.move, 0);
+    assert.ok(now.clock.remaining > 55_000);
+    // A sleeping computer is the same, but shorter silences count.
+    Date.now = () => real() + 7_200_000;
+    assert.ok((await t.look(0)).clock.remaining > 55_000);
+    for (const s of [25, 50, 65]) {
+      Date.now = () => real() + 7_200_000 + s * 1000;
+      await t.look(0);
+    }
+    await t.act(0, "auto", { seat: 1 - actor, on: false }); // looks again
     now = await until(
       () => t.look(0),
       (x) => x.move > 0,
@@ -239,7 +250,7 @@ test("the computer plays on when time runs out, also after a restart", async () 
   } finally {
     Date.now = real;
   }
-  assert.match(now.notices[0].text, /ran out of time/);
+  assert.ok(now.notices.some((n) => /ran out of time/.test(n.text)));
   assert.ok(now.view.players[actor].loyalty);
 });
 
@@ -254,6 +265,29 @@ test("a paused table takes no moves until the host resumes it", async () => {
   assert.equal((await t.act(actor, "move", { move, choice })).code, 409);
   await t.act(0, "timer", { op: "resume" });
   assert.equal((await t.act(actor, "move", { move, choice })).code, 200);
+});
+
+test("the host starts, changes, extends and removes the clock mid-game", async () => {
+  const t = await table("Ana", "Ben");
+  const { clock, view } = await t.act(0, "start");
+  assert.equal(clock.remaining, null);
+  assert.equal((await t.act(1, "timer", { op: "restart" })).code, 403);
+  let now = await t.act(0, "timer", { op: "restart" });
+  assert.equal(now.clock.config.turn, 300);
+  const seat = now.clock.actor;
+  const add = { op: "add", seconds: 60 };
+  now = await t.act(0, "timer", { ...add, seat });
+  assert.ok(now.clock.remaining > 350_000);
+  assert.equal((await t.act(0, "timer", { ...add, seat: 1 - seat })).code, 409);
+  const config = { turn: 0, bank: 900, increment: 20 };
+  now = await t.act(0, "timer", { op: "set", config });
+  assert.equal(now.clock.bank[0], 900_000);
+  now = await t.act(0, "timer", { op: "stop" });
+  assert.equal(now.clock.remaining, null);
+  assert.equal(now.clock.last.bank, 900);
+  assert.deepEqual(now.view, (await t.look(0)).view);
+  assert.equal(now.view.decision.title, view.decision.title);
+  assert.equal(now.notices.filter((n) => n.clock).length, 4);
 });
 
 test("one address cannot flood the server", async () => {
@@ -289,4 +323,53 @@ test("other sites, broken requests and private files are refused", async () => {
     headers: { "if-none-match": etag },
   });
   assert.equal(again.status, 304);
+});
+
+test("a table can take the lesson together, then play", async () => {
+  const t = await table("Ana", "Ben");
+  // Both browsers are open, so the lesson waits for both.
+  const stop = new AbortController();
+  const waiting = [0, 1].map((p) =>
+    fetch(`${base}/api/rooms/${t.id}/wait?since=`, {
+      headers: { authorization: `Bearer ${t.keys[p]}` },
+      signal: stop.signal,
+    }).then((r) => r.json()),
+  );
+  await Promise.all(waiting);
+  assert.equal((await t.act(1, "learn")).code, 403);
+  assert.equal((await t.act(0, "lesson", { op: "next" })).code, 409);
+  const { lesson } = await t.act(0, "learn");
+  assert.deepEqual(lesson, { chapter: 0, picks: [], ready: [], hands: 0 });
+
+  const next = (p, step) => t.act(p, "lesson", { op: "next", step });
+  assert.deepEqual((await next(0, "0.0")).lesson.ready, [0]);
+  assert.deepEqual((await next(1, "0.0")).lesson.picks, [null]);
+  // A press that comes too late does not skip a step.
+  assert.deepEqual((await next(1, "0.0")).lesson.picks, [null]);
+  assert.deepEqual((await next(1, "0.1")).lesson.ready, [1]);
+  assert.equal(
+    (await t.act(1, "lesson", { op: "force", step: "0.1" })).code,
+    403,
+  );
+  await t.act(0, "lesson", { op: "force", step: "0.1" });
+  await t.act(0, "lesson", { op: "force", step: "0.2" });
+  const pick = (p, choice) =>
+    t.act(p, "lesson", { op: "pick", step: "0.3", choice });
+  assert.equal((await pick(1, "loyalty:afghan")).code, 409);
+  assert.equal((await pick(0, "end")).code, 400);
+  assert.equal((await pick(0, "loyalty:afghan")).lesson.picks.length, 4);
+
+  // The controls go round, and a friend who is late can still sit down.
+  const jump = (chapter) =>
+    t.act(0, "lesson", { op: "chapter", step: "0.4", chapter });
+  assert.equal((await jump("map")).code, 400);
+  assert.equal((await jump(1)).lesson.hands, 1);
+  const body = { name: "Cy", invite: t.invite };
+  assert.equal((await call(`rooms/${t.id}/join`, { body })).code, 200);
+  const game = await t.act(0, "start");
+  assert.equal(game.status, "playing");
+  assert.equal(game.lesson, null);
+  assert.equal(game.taught, true);
+  assert.equal(game.view.players.length, 3);
+  stop.abort();
 });

@@ -13,6 +13,15 @@ import {
   startSession,
   undo,
 } from "../game/history.js";
+import {
+  CHAPTERS,
+  advance as study,
+  back as stepBack,
+  lessonStep,
+  lessonView,
+  newLesson,
+  retry,
+} from "../game/lesson.js";
 import { pickMove } from "../game/policy.js";
 import { viewFor } from "../game/view.js";
 import { buildBoard, drawBoard } from "./board.js";
@@ -31,12 +40,19 @@ import {
   plural,
   rivalsHTML,
 } from "./panels.js";
+import { coachSays, coaching, gotIt, setCoaching } from "./coach.js";
+import {
+  bold,
+  chaptersHTML,
+  finishedHTML,
+  lessonHTML,
+  pointAt,
+} from "./lesson.js";
 import { api, hosted, keepSeat, listen, mySeats } from "./net.js";
 import {
   callBack,
   calm as stopCalling,
   chatHTML,
-  countdown,
   joinHTML,
   lobbyHTML,
   newLinkHTML,
@@ -46,6 +62,13 @@ import {
   rulesHTML,
   seatLinkHTML,
   setQuiet,
+  chipParts,
+  clockButtonsHTML,
+  clockNewsHTML,
+  clockNow,
+  clockNowHTML,
+  timerConfig,
+  timerFormHTML,
   timersHTML,
   toast,
 } from "./online.js";
@@ -74,32 +97,55 @@ let seenLog = 0; // log lines this seat has already lived through
 let hurry = false; // rush the computer seats until a person must decide
 let timer = 0;
 let sure = false; // "End turn early" was pressed once already
+let lesson = null; // { chapter, picks } while learning, alone or as a table
+let shown = null; // that lesson's step, as lessonView describes it
 
 const people = () => seats.filter((x) => !x.bot).length;
 const stopped = () =>
-  room && (room.clock.paused || room.seats[seat].auto || timeIsUp());
+  !lesson && room && (room.clock.paused || room.seats[seat].auto || timeIsUp());
 const current = () => {
-  const mine = !replay && view.decision.actor === seat && !stopped();
+  const mine =
+    !replay &&
+    view.decision.actor === seat &&
+    !stopped() &&
+    !(lesson && room && room.lesson.hands !== room.me);
   const decision = mine ? view.decision : { ...view.decision, choices: [] };
   return { view, mine, ...layout(decision, focus) };
 };
 /** Takes up the newest position, or the replayed one. */
 function look() {
-  if (replay) {
+  if (lesson) {
+    shown = lessonView(lesson);
+    view = shown.view;
+  } else if (replay) {
     const { view: then, log } = replay.frames[replay.at];
     view = { ...then, seat, log: room.view.log.slice(0, log) };
   } else view = room ? room.view : viewFor(session.game, seat);
 }
-const travel = () => (room ? room.travel : canTravel(session, seat));
+const travel = () =>
+  lesson
+    ? { undo: false, redo: false }
+    : room
+      ? room.travel
+      : canTravel(session, seat);
 
 // ---------------------------------------------------------------- Drawing
 
 function render() {
   look();
   const { mine, targets, buttons } = current();
-  const main = mine && view.decision.type === "main";
+  // In a lesson only the right thing can be picked, so it glows.
+  const main =
+    mine && view.decision.type === "main" && (!lesson || !!shown.step?.goal);
   // On an ordinary turn nearly everything can be picked, so nothing glows.
-  const ui = { targets, buttons, focus, main, quiet: main, seats: room?.seats };
+  const ui = {
+    targets,
+    buttons,
+    focus,
+    main,
+    quiet: main,
+    seats: lesson ? null : room?.seats,
+  };
   $("#rivals").innerHTML = rivalsHTML(view, ui);
   $("#dominance").innerHTML = dominanceHTML(view);
   $("#market").innerHTML = marketHTML(view, ui);
@@ -108,9 +154,24 @@ function render() {
   $("#court").innerHTML = courtHTML(view, ui);
   $("#hand").innerHTML = handHTML(view, ui);
   $("#hand").classList.toggle("many", view.players[seat].handCount > 3);
-  $("#prompt").innerHTML = replay
-    ? replayHTML(replay, view)
-    : promptHTML(mine, main, buttons);
+  if (lesson) {
+    const choices = mine
+      ? buttons.map((c) => choiceButton(c, view)).join("") +
+        (focus ? viewButton() + button("cancel", "Cancel") : "")
+      : "";
+    $("#prompt").innerHTML = lessonHTML(
+      shown,
+      lesson,
+      choices,
+      room,
+      room && chatLabel(),
+    );
+  } else
+    $("#prompt").innerHTML = replay
+      ? replayHTML(replay, view)
+      : promptHTML(mine, main, buttons) + coachHTML();
+  $("#app").classList.toggle("learning", !!lesson);
+  pointAt(lesson && !focus ? shown.step?.point : []);
   $("#app").classList.toggle("replaying", !!replay);
   tick();
   $("#shelf").style.setProperty("--me", `var(--${COLORS[seat]})`);
@@ -126,32 +187,42 @@ const freshPieces = () =>
       .map((l) => l.piece),
   );
 
+const chatLabel = () => {
+  const unread = room.chat.filter((m) => m.id > readChat).length;
+  return `Chat${unread ? ` <small>${unread} new</small>` : ""}`;
+};
+function coachHTML() {
+  if (replay || (room && stopped())) return "";
+  const tip = coachSays(view, focus, seenLog);
+  return tip
+    ? `<div class="coach"><b>Coach</b><p>${bold(tip.text)}</p>${tip.fixed ? "" : button(`gotit:${tip.id}`, "Got it")}</div>`
+    : "";
+}
 const button = (what, label, cls = "", off = false) =>
   `<button class="btn ${cls}" data-do="${what}" ${off ? "disabled" : ""}>${label}</button>`;
 
 function promptHTML(mine, main, choices) {
   const log = `Log${main && view.log.length > seenLog ? ` <small>${view.log.length - seenLog} new</small>` : ""}`;
   const { undo: back, redo: forth } = travel();
-  const unread = room?.chat.filter((m) => m.id > readChat).length;
   const menu =
     (mine && !focus
       ? button("undo", "Undo", "", !back) +
         (forth ? button("redo", "Redo") : "")
       : "") +
     button("log", log) +
-    (room
-      ? button("chat", `Chat${unread ? ` <small>${unread} new</small>` : ""}`)
-      : "") +
+    (room ? button("chat", chatLabel()) : "") +
     button("menu", "Menu");
-  const clock = room ? '<span id="clock" title="Time left"></span>' : "";
+  const clock = room
+    ? '<button type="button" id="clock" data-do="timers" title="Clock"></button>'
+    : "";
   if (view.phase === "over")
     return `<span class="say"><b>${esc(view.log.at(-1).text)}</b></span>${button("result", "See the scores", "go")}${menu}`;
   if (room?.clock.paused)
-    return `<span class="say"><b>The table is paused.</b> ${room.host ? "Resume it when everybody is ready." : "The host can resume it."}</span>${room.host ? button("timer:resume", "Resume", "go") : ""}${menu}`;
+    return `<span class="say"><b>The table is paused.</b> ${room.host ? "Resume it when everybody is ready." : "The host can resume it."}</span>${room.host ? button("timer:resume", "Resume", "go") : ""}${clock}${menu}`;
   if (room?.seats[seat].auto)
-    return `<span class="say"><b>The computer is playing for you.</b> ${esc(view.log.at(-1)?.text ?? "")}</span>${button(`auto:${seat}:off`, "Take your seat back", "go")}${menu}`;
+    return `<span class="say"><b>The computer is playing for you.</b> ${esc(view.log.at(-1)?.text ?? "")}</span>${button(`auto:${seat}:off`, "Take your seat back", "go")}${clock}${menu}`;
   if (room && timeIsUp())
-    return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${room.host ? button("timers", "Clock") : ""}${menu}`;
+    return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${clock}${menu}`;
   if (!mine) {
     const last = view.log.at(-1)?.text ?? "";
     return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(last)}</span>${clock}${room ? "" : button("hurry", "Skip ahead")}${menu}`;
@@ -258,7 +329,7 @@ function news(oldLog) {
 /** On this device: computer seats move, and people pass the device around. */
 function advance() {
   clearTimeout(timer);
-  if (room) return;
+  if (room || lesson) return;
   const actor = actorOf(session.game);
   if (actor === null) return;
   if (seats[actor].bot) {
@@ -285,6 +356,7 @@ function advance() {
 }
 
 const choose = (id) => {
+  if (lesson) return learn("pick", { choice: id });
   if (id === "end") seenLog = view.log.length;
   if (room) return send("move", { choice: id });
   change(play(session, seat, id));
@@ -310,6 +382,8 @@ function pick(key) {
   const { mine } = current();
   const act = mine && press(view.decision, key, focus);
   if (!act) return;
+  if (lesson && act.focus && !shown.step.goal && !current().targets.has(key))
+    return nudge();
   if (act.choose) return choose(act.choose);
   focus = act.focus;
   sure = false;
@@ -317,6 +391,107 @@ function pick(key) {
     if (view.players[seat].hand?.includes(Number(key.slice(5)))) tab("court");
   render();
 }
+
+// ---------------------------------------------------------------- The lesson
+
+const LESSON = "pax-pamir-lesson";
+/** Where this browser left the lesson it takes alone. */
+function lessonKept() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(LESSON));
+    if (kept) lessonView(kept); // it may be from an older lesson
+    return kept;
+  } catch {
+    return null;
+  }
+}
+function keepLesson() {
+  try {
+    if (lesson && !room) localStorage.setItem(LESSON, JSON.stringify(lesson));
+  } catch {
+    // It starts over next time.
+  }
+}
+function openLesson(at = newLesson()) {
+  leave();
+  seat = 0;
+  lesson = at.done ? newLesson(0) : at;
+  keepLesson();
+  $("#cover").hidden = true;
+  $("#app").hidden = false;
+  focus = null;
+  render();
+  showStep();
+}
+/** Shows a lesson as it is after a change, with cards flying as in a game. */
+function showLesson(next) {
+  const before = snapshot();
+  const old = { chapter: lesson.chapter, log: view.log };
+  lesson = next;
+  keepLesson();
+  focus = null;
+  sure = false;
+  if (lesson.done) return sheet(finishedHTML(room), { then: () => {} });
+  render();
+  const same =
+    old.chapter === lesson.chapter && view.log.length >= old.log.length;
+  if (same) fly(before);
+  showStep();
+  const checks = same
+    ? view.log.slice(old.log.length).filter((l) => l.check)
+    : [];
+  if (checks.length) showCheck(checks);
+}
+/** Does something in the lesson: here, or for the whole table. */
+function learn(op, input = {}) {
+  if (room) return send("lesson", { op, step: lessonStep(lesson), ...input });
+  const ways = {
+    next: () => study(lesson),
+    pick: () => study(lesson, input.choice),
+    back: () => stepBack(lesson),
+    retry: () => retry(lesson),
+    chapter: () => newLesson(input.chapter),
+  };
+  showLesson(ways[op]());
+}
+/** On a phone, opens the tab that holds what the step is about. */
+function showStep() {
+  if (!narrow.matches) return;
+  const el = document.querySelector("#app .can") ?? $(".pointed");
+  const place = el?.closest("#market, #court, #rivals")?.id;
+  if (place) tab(place);
+}
+function nudge() {
+  const el = $("#prompt");
+  el.classList.remove("nudge");
+  void el.offsetWidth; // so that the animation starts over
+  el.classList.add("nudge");
+}
+const LEARN = {
+  next: () => learn("next"),
+  force: () => learn("force"),
+  back: () => learn("back"),
+  retry: () => learn("retry"),
+  hint: () => sheet(`<h2>Hint</h2><p>${bold(shown.step.hint)}</p>`),
+  list: () => sheet(chaptersHTML(lesson, room)),
+  chapter(n) {
+    if ($("#sheet").open) $("#sheet").close();
+    if (lesson) learn("chapter", { chapter: Number(n) });
+    else openLesson(newLesson(Number(n)));
+  },
+  start: () => openLesson(lessonKept() ?? newLesson()),
+  /** A first real game: two easy rivals, and the coach. */
+  practice() {
+    $("#sheet").close();
+    leave();
+    setCoaching(true);
+    deal([
+      { name: remembered() || "Player 1", bot: false },
+      { name: "Maya", bot: true, level: "easy" },
+      { name: "Tom", bot: true, level: "easy" },
+    ]);
+  },
+};
 
 // ---------------------------------------------------------------- Cards in motion
 
@@ -394,6 +569,7 @@ function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
 $("#sheet").addEventListener("close", () => {
   const next = afterSheet;
   afterSheet = null;
+  $("#sheet").innerHTML = "";
   if (view) next?.();
 });
 
@@ -466,20 +642,22 @@ const logSheet = () =>
 const CREDITS = `<p class="small">Pax Pamir: Second Edition is designed by Cole Wehrle and published by Wehrlegig Games. Its art, card text and board are used and adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>, with files prepared by the <a href="https://www.rally-the-troops.com/pax-pamir/">Rally the Troops</a> module and the <a href="https://github.com/Matthieuhakim/custom-pax-pamir">Pax Pamir card maker</a>. The table's art stays under that license. Non-commercial fan project, not affiliated with or endorsed by the publisher.</p>`;
 const menuSheet = () =>
   sheet(
-    `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${button("market", "See the market as full cards")}${
-      room
-        ? button("replay", "Replay the game") +
-          button("timers", "Clock") +
-          button("players", "Players") +
-          button("device", "Play on another device") +
-          button(
-            "quiet",
-            quiet() ? "Turn the sound on" : "Turn the sound off",
-          ) +
-          button("record", "Save a game record") +
-          button("new", "Leave the table")
-        : button("new", "New game")
-    }</div>${room ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, U undo.</p>' : ""}${CREDITS}`,
+    `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${lesson ? button("lesson:list", "Chapters") : button("market", "See the market as full cards") + button("coach", coaching() ? "Turn the coach off" : "Turn the coach on")}${
+      lesson
+        ? button("new", room ? "Leave the table" : "Leave the lesson")
+        : room
+          ? button("replay", "Replay the game") +
+            button("timers", "Clock") +
+            button("players", "Players") +
+            button("device", "Play on another device") +
+            button(
+              "quiet",
+              quiet() ? "Turn the sound on" : "Turn the sound off",
+            ) +
+            button("record", "Save a game record") +
+            button("new", "Leave the table")
+          : button("new", "New game")
+    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, T clock, U undo.</p>' : ""}${CREDITS}`,
   );
 function marketSheet() {
   sheet(
@@ -522,6 +700,7 @@ function startScreen() {
   const name = remembered();
   const tables = Object.entries(mySeats()).sort(([, a], [, b]) => b.at - a.at);
   cover(`<h1>Pax Pamir</h1>
+    ${learnHTML()}
     <h2>Play online</h2>
     <form id="host"><p>Open a table, send your friends the link, and play from your own devices. The computer can fill empty seats.</p>
     <div class="seat"><input id="myname" aria-label="Your name" placeholder="Your name" maxlength="14" required autocomplete="nickname" value="${esc(name)}"><button class="btn go">Open a table</button></div>
@@ -541,9 +720,17 @@ function startScreen() {
     <div class="acts">${stored() ? button("resume", "Continue your game") : ""}${button("local", "Set up a game here")}${button("guide", "How to play")}</div>
     ${CREDITS}`);
 }
+/** The way into the lesson, on the start screens. */
+function learnHTML() {
+  const kept = lessonKept();
+  const under = kept && !kept.done && (kept.chapter || kept.picks.length);
+  return `<h2>New to the game?</h2><p>Learn it on the real table, one move at a time. ${online ? "To learn with friends, open a table below and choose <b>Learn together</b> when they are in." : ""}</p>
+    <div class="acts">${button("lesson:start", under ? `Go on with chapter ${kept.chapter + 1} of ${CHAPTERS.length}` : "Learn to play", "go")}${under || kept?.done ? button("lesson:list", "Chapters") + button("lesson:practice", "Play a coached game") : ""}</div>`;
+}
 function deviceScreen() {
   const saved = stored();
   cover(`<h1>Pax Pamir</h1>
+    ${online ? "" : learnHTML()}
     ${saved ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>` : ""}
     <form id="setup"><p>Two to five players share this device.</p>
     ${SEATS.map(
@@ -571,11 +758,18 @@ function begin() {
   }
   const options = chosenRules();
   leave();
-  seats = list.map(({ name, kind }) => ({
-    name,
-    bot: kind !== "person",
-    level: kind === "easy" ? "easy" : "hard",
-  }));
+  deal(
+    list.map(({ name, kind }) => ({
+      name,
+      bot: kind !== "person",
+      level: kind === "easy" ? "easy" : "hard",
+    })),
+    options,
+  );
+}
+/** Starts a game on this device. */
+function deal(list, options = {}) {
+  seats = list;
   session = startSession(
     createGame(
       seats.map((x) => x.name),
@@ -645,6 +839,8 @@ function leave() {
   room = null;
   replay = null;
   session = null;
+  lesson = null;
+  shown = null;
   view = null;
   busy = false;
   stopCalling();
@@ -699,14 +895,15 @@ function arrive(next) {
     return;
   const old = room;
   room = { ...next, received: Date.now() };
-  seat = room.me;
+  seat = room.status === "lesson" ? 0 : room.me;
   const title = room.seats.map((x) => x.name).join(", ");
   if (!old || title !== old.seats.map((x) => x.name).join(", "))
     keepSeat(room.id, { key: line.key, title });
-  for (const { text } of old
+  const fresh = old
     ? room.notices.filter((n) => n.at > (old.notices.at(-1)?.at ?? 0))
-    : [])
-    toast(text);
+    : [];
+  // The open clock window shows news of the clock itself.
+  for (const n of fresh) if (!n.clock || !$("#clock-now")) toast(n.text);
   if (room.status === "lobby") {
     const { invite } = mySeats()[room.id] ?? {};
     return cover(
@@ -714,11 +911,22 @@ function arrive(next) {
     );
   }
   hearChat(old);
+  if (room.status === "lesson") return arriveLesson(old);
+  if (lesson) {
+    // The lesson is over and the first game begins.
+    lesson = null;
+    shown = null;
+    afterSheet = null;
+    $("#sheet").close();
+  }
+  if (room.taught && !old?.view && !taughtHere(room.id)) setCoaching(true);
   const moved = !old?.view || old.move !== room.move;
   const ready = (r) =>
     r?.view?.decision.actor === r?.me && !r.seats[r.me].auto && !r.clock.paused;
   if (ready(room) && !(old?.view && ready(old))) callBack();
   if (!ready(room)) stopCalling();
+  if (fresh.some((n) => n.clock && n.seat === seat)) callBack("Your clock");
+  noteGains(old);
   if (replay) return;
   if (!old?.view) {
     view = room.view;
@@ -749,25 +957,74 @@ function arrive(next) {
   if (current().mine) showNeeded();
 }
 
-const leftNow = () =>
-  room?.clock.remaining == null
-    ? null
-    : room.clock.remaining -
-      (room.clock.paused ? 0 : Date.now() - room.received);
+/** Turns the coach on once for each table that learned together. */
+function taughtHere(id) {
+  if (mySeats()[id]?.coached) return true;
+  keepSeat(id, { coached: true });
+  return false;
+}
+function arriveLesson(old) {
+  const next = room.lesson;
+  if (old?.status !== "lesson") {
+    lesson = next;
+    $("#cover").hidden = true;
+    $("#cover").innerHTML = "";
+    $("#app").hidden = false;
+    focus = null;
+    render();
+    if (lesson.done) sheet(finishedHTML(room), { then: () => {} });
+    return showStep();
+  }
+  if (
+    lessonStep(next) !== lessonStep(lesson) ||
+    !!next.done !== !!lesson.done
+  ) {
+    if ($("#sheet").open) $("#sheet").close();
+    return showLesson(next);
+  }
+  lesson = next;
+  if (!lesson.done) render();
+}
+
 const timeIsUp = () =>
-  room.clock.config.expiry !== "overtime" && (leftNow() ?? 1) <= 0;
+  room.clock.config.expiry !== "overtime" &&
+  (clockNow(room).remaining ?? 1) <= 0;
+let gain = null; // time just added to each bank, shown for a moment
+let gainTimer = 0;
+function noteGains(old) {
+  const [before, now] = [old?.clock.gained, room.clock.gained];
+  if (!before || !now || !room.clock.bank) return;
+  const more = now.map((ms, p) => Math.max(0, ms - before[p]));
+  if (!more.some(Boolean)) return;
+  gain = more;
+  clearTimeout(gainTimer);
+  gainTimer = setTimeout(() => (gain = null), 2500);
+}
+/** Redraws only what differs, so that a click never lands on a dead button. */
+const drawn = new WeakMap();
+function draw(el, html) {
+  if (!el || drawn.get(el) === html) return;
+  drawn.set(el, html);
+  el.innerHTML = html;
+}
 let wasUp = false;
 function tick() {
-  if (!room?.view || replay) return;
+  if (!room?.view) return;
+  if (room.status === "playing" && $("#clock-now")) {
+    draw($("#clock-now"), clockNowHTML(room, gain));
+    draw($("#clock-acts"), clockButtonsHTML(room));
+    draw($("#clock-news"), clockNewsHTML(room));
+  }
+  if (replay) return;
   if (timeIsUp() !== wasUp) {
     wasUp = !wasUp;
     return render();
   }
   const el = $("#clock");
-  const left = leftNow();
-  if (!el || left === null) return;
-  el.textContent = countdown(left);
-  el.classList.toggle("low", left < 30_000);
+  if (!el) return;
+  const { text, note, low } = chipParts(room, gain);
+  draw(el, `<b>${text}</b>${note ? `<small>${note}</small>` : ""}`);
+  el.classList.toggle("low", low);
 }
 setInterval(tick, 500);
 
@@ -775,13 +1032,13 @@ function hearChat(old) {
   const last = room.chat.at(-1)?.id ?? 0;
   if (!old?.view) readChat = last;
   const open = !$("#chat").hidden;
-  const fresh = room.chat.filter((m) => m.id > readChat && m.seat !== seat);
+  const fresh = room.chat.filter((m) => m.id > readChat && m.seat !== room.me);
   if (open || !fresh.length) readChat = last;
   if (old?.view && last !== (old.chat.at(-1)?.id ?? 0)) {
     if (open) drawChat();
     else {
       const { seat: from, text } = room.chat.at(-1);
-      if (from !== seat) toast(`${room.seats[from].name}: ${text}`);
+      if (from !== room.me) toast(`${room.seats[from].name}: ${text}`);
       if (!replay) render();
     }
   }
@@ -860,14 +1117,12 @@ const FORMS = {
     sit(id, key);
   },
   async timer(form) {
-    const data = Object.fromEntries(new FormData(form));
-    const config = {
-      turn: Number(data.turn),
-      bank: Number(data.bank),
-      increment: Number(data.increment),
-      expiry: data.expiry,
-    };
-    if (await send("timer", { op: "set", config })) $("#sheet").close();
+    form.querySelector('[role="alert"]').textContent = "";
+    if (!(await send("timer", { op: "set", config: timerConfig(form) })))
+      return;
+    if (room.status === "lobby") return $("#sheet").close();
+    form.closest("details").open = false;
+    $("#limits").innerHTML = timerFormHTML(room.clock.config);
   },
   async say(form) {
     const field = form.querySelector("input");
@@ -953,6 +1208,21 @@ const DO = {
   },
   bot: () => send("bot"),
   start: () => send("start"),
+  deal: () => send("start"),
+  learn: () => send("learn"),
+  lesson(rest) {
+    const [op, n] = rest.split(":");
+    LEARN[op](n);
+  },
+  gotit(id) {
+    gotIt(id);
+    render();
+  },
+  coach() {
+    setCoaching(!coaching());
+    render();
+    menuSheet();
+  },
   async remove(p) {
     const own = Number(p) === seat;
     if (own) line.stop();
@@ -961,11 +1231,15 @@ const DO = {
       DO.home();
     }
   },
-  timers: () => sheet(timersHTML(room), { then: () => {} }),
+  timers() {
+    sheet(timersHTML(room), { then: () => {} });
+    tick();
+  },
   async timer(rest) {
-    const [op, seconds] = rest.split(":");
-    await send("timer", { op, seconds: Number(seconds) || undefined });
-    if ($("#sheet").open) $("#sheet").close();
+    const [op, seconds, p] = rest.split(":");
+    const time = seconds && { seconds: Number(seconds), seat: Number(p) };
+    if ((await send("timer", { op, ...time })) && $("#limits"))
+      $("#limits").innerHTML = timerFormHTML(room.clock.config);
   },
   players: () => sheet(playersHTML(room)),
   async auto(rest) {
@@ -1039,6 +1313,11 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "scrub" && replay) seek(Number(event.target.value));
 });
 document.addEventListener("change", (event) => {
+  if (event.target.name === "pace")
+    $("#limits").innerHTML = timerFormHTML(
+      room.clock.config,
+      event.target.value,
+    );
   if (event.target.dataset.option && room)
     send("options", { options: chosenRules() });
 });
@@ -1099,6 +1378,7 @@ document.addEventListener("keydown", (event) => {
     DO.chat();
   }
   if (key === "r") openReplay();
+  if (key === "t" && room.status === "playing") DO.timers();
 });
 
 // ---- The full card, beside whatever the pointer rests on
