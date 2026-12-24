@@ -10,7 +10,7 @@ const port = Number(process.env.PORT ?? 3000);
 const app = createApp({
   dir:
     process.env.DATA_DIR ?? fileURLToPath(new URL("../var", import.meta.url)),
-  behindProxy: !!process.env.RAILWAY_ENVIRONMENT_ID,
+  visitorHeader: process.env.RAILWAY_ENVIRONMENT_ID ? "x-real-ip" : null,
 });
 app.server.on("error", (error) => {
   console.error(

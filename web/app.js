@@ -39,6 +39,7 @@ import {
   countdown,
   joinHTML,
   lobbyHTML,
+  newLinkHTML,
   playersHTML,
   quiet,
   replayHTML,
@@ -577,7 +578,9 @@ function remember(name) {
     // They will have to type it again.
   }
 }
-const linkTo = (hash) => `${location.origin}${location.pathname}#${hash}`;
+/** Links use the address friends can reach, which the host may not be using. */
+const linkTo = (hash) =>
+  `${room?.address ?? location.origin}${location.pathname}#${hash}`;
 const showHash = (hash) =>
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname);
 
@@ -627,7 +630,7 @@ async function send(action, input = {}) {
       body: { move: room.move, ...input },
     });
     if (from === line && !answer.left) arrive(answer);
-    return true;
+    return answer;
   } catch (error) {
     if (from === line) toast(error.message, { bad: true });
   } finally {
@@ -910,6 +913,12 @@ const DO = {
     if ($("#sheet").open) $("#sheet").close();
   },
   device: () => sheet(seatLinkHTML(linkTo(`seat=${line.id}.${line.key}`))),
+  async relink(p) {
+    const { granted } = (await send("relink", { seat: Number(p) })) ?? {};
+    if (!granted) return;
+    const link = linkTo(`seat=${room.id}.${granted.key}`);
+    sheet(newLinkHTML(room.seats[p].name, link));
+  },
   async copy(id) {
     const field = $(`#${id}`);
     field.select();

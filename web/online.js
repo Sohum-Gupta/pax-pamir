@@ -159,7 +159,7 @@ export function timersHTML(room) {
 // ---------------------------------------------------------------- Players, menu, chat
 
 export function playersHTML(room) {
-  return `<h2>Players</h2><p>If somebody has to go, the computer can play for them until they are back.</p><table>${room.seats
+  return `<h2>Players</h2><p>If somebody has to go, the computer can play for them until they are back.${room.host ? " A new link lets a player back into their seat from any browser, and replaces their old one." : ""}</p><table>${room.seats
     .map((x, p) => {
       const state = x.bot
         ? "Computer"
@@ -170,7 +170,8 @@ export function playersHTML(room) {
             : "Away";
       const may =
         !x.bot && room.status === "playing" && (room.host || p === room.me);
-      return `<tr><th>${chip(p)}${esc(x.name)}${p === room.me ? " (you)" : ""}</th><td>${state}</td><td>${may ? btn(`auto:${p}:${x.auto ? "off" : "on"}`, x.auto ? "Give the seat back" : "Let the computer play") : ""}</td></tr>`;
+      const lost = room.host && !x.bot && p !== room.me;
+      return `<tr><th>${chip(p)}${esc(x.name)}${p === room.me ? " (you)" : ""}</th><td>${state}</td><td>${lost ? btn(`relink:${p}`, "New link") : ""} ${may ? btn(`auto:${p}:${x.auto ? "off" : "on"}`, x.auto ? "Give the seat back" : "Let the computer play") : ""}</td></tr>`;
     })
     .join("")}</table>`;
 }
@@ -178,6 +179,12 @@ export const seatLinkHTML = (
   link,
 ) => `<h2>Play on another device</h2><p>Open this link on your other device to sit in this same seat. Keep it to yourself: whoever has it can see your hand and play for you.</p>
   <div class="seat"><input id="mine" readonly aria-label="Link to your seat" value="${esc(link)}">${btn("copy:mine", "Copy", "go")}</div>`;
+
+export const newLinkHTML = (
+  name,
+  link,
+) => `<h2>${esc(name)}'s new link</h2><p>Send this to ${esc(name)} only. It opens their seat, and their old link no longer works.</p>
+  <div class="seat"><input id="theirs" readonly aria-label="New link" value="${esc(link)}">${btn("copy:theirs", "Copy", "go")}</div>`;
 
 export const chatHTML = (room) =>
   room.chat

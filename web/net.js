@@ -1,11 +1,11 @@
-// The line to the server: requests, the live stream of one table, and the seats
+// The line to the server: requests, waiting for news of one table, and the seats
 // this browser holds. Moves are never sent twice; if an answer is lost, the next
-// update from the stream shows whether the move arrived.
+// update shows whether the move arrived.
 const base = new URL("../api/", document.baseURI);
 const SEATS = "pax-pamir-seats";
-const SILENCE = 50_000; // the server speaks at least every 20 seconds
+const PATIENCE = 40_000; // the server answers within 25 seconds
 
-export async function api(path, { key, body } = {}) {
+export async function api(path, { key, body, signal } = {}) {
   let response;
   let data = null;
   try {
@@ -16,7 +16,7 @@ export async function api(path, { key, body } = {}) {
         ...(key && { authorization: `Bearer ${key}` }),
       },
       body: body && JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      signal: signal ?? AbortSignal.timeout(20_000),
     });
     data = await response.json();
   } catch {
@@ -42,72 +42,66 @@ export const hosted = () =>
 export function listen(id, key, { onRoom, onLine, onGone }) {
   let active = true;
   let attempt = 0;
-  let heard = 0;
+  let since = "";
+  let asked = 0;
   let abort = null;
   let retry = 0;
 
-  async function connect() {
+  // The server holds each request until the table changes. That passes through
+  // every kind of proxy and tunnel, which lasting connections do not.
+  async function ask() {
     clearTimeout(retry);
     const mine = (abort = new AbortController());
-    heard = Date.now();
-    try {
-      const response = await fetch(new URL(`rooms/${id}/stream`, base), {
-        headers: { authorization: `Bearer ${key}` },
-        signal: mine.signal,
-      });
-      if ([403, 404].includes(response.status)) {
-        const { error } = await response.json();
-        active = false;
-        return onGone(error);
-      }
-      if (!response.ok) throw new Error("No stream");
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let text = "";
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (mine !== abort || !active) return;
-        heard = Date.now();
-        text += decoder.decode(value, { stream: true });
-        const parts = text.split("\n\n");
-        text = parts.pop();
-        // Only the newest update matters.
-        const last = parts.findLast((x) => x.startsWith("data: "));
-        if (!last) continue;
+    while (active && mine === abort) {
+      asked = Date.now();
+      try {
+        const signal = AbortSignal.any([
+          mine.signal,
+          AbortSignal.timeout(PATIENCE),
+        ]);
+        const next = await api(`rooms/${id}/wait?since=${since}`, {
+          key,
+          signal,
+        });
+        if (!active || mine !== abort) return;
         attempt = 0;
         onLine(true);
-        onRoom(JSON.parse(last.slice(6)));
+        if (next.same) continue;
+        since = next.stamp;
+        onRoom(next);
+      } catch (error) {
+        if (!active || mine !== abort) return;
+        if ([403, 404].includes(error.status)) {
+          stop();
+          return onGone(error.message);
+        }
+        // One lost answer is common. Only a failed retry is news.
+        if (attempt) onLine(false);
+        const wait = Math.min(10_000, 500 * 2 ** attempt++);
+        retry = setTimeout(ask, wait * (0.8 + Math.random() * 0.4));
+        return;
       }
-    } catch {
-      // Dropped. Reconnect below.
     }
-    if (!active || mine !== abort) return;
-    // Hosts end long connections now and then. Only a failed retry is news.
-    if (attempt) onLine(false);
-    const wait = Math.min(10_000, 500 * 2 ** attempt++);
-    retry = setTimeout(connect, wait * (0.8 + Math.random() * 0.4));
   }
   const again = () => {
     abort?.abort();
-    connect();
+    ask();
   };
   // A laptop that slept can hold a dead line without noticing.
   const check = () => {
-    if (!document.hidden && Date.now() - heard > SILENCE) again();
+    if (!document.hidden && Date.now() - asked > PATIENCE + 5000) again();
   };
-  const watchdog = setInterval(check, 5000);
   document.addEventListener("visibilitychange", check);
   window.addEventListener("online", again);
-  connect();
-  return function stop() {
+  function stop() {
     active = false;
     abort?.abort();
     clearTimeout(retry);
-    clearInterval(watchdog);
     document.removeEventListener("visibilitychange", check);
     window.removeEventListener("online", again);
-  };
+  }
+  ask();
+  return stop;
 }
 
 // ---- Seats held by this browser: { [table]: { key, invite, name, at } }
