@@ -302,7 +302,7 @@ export function petals() {
   const host = $("#petals");
   host.replaceChildren();
   // Above the open window that announces the winner.
-  if (host.matches(":popover-open")) host.hidePopover();
+  if (host.hidePopover && host.matches(":popover-open")) host.hidePopover();
   host.showPopover?.();
   for (let i = 0; i < 90; i++) {
     const el = document.createElement("i");
@@ -334,6 +334,6 @@ export function petals() {
   }
   setTimeout(() => {
     host.replaceChildren();
-    if (host.matches(":popover-open")) host.hidePopover();
+    if (host.hidePopover && host.matches(":popover-open")) host.hidePopover();
   }, 7600);
 }

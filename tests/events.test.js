@@ -1,4 +1,5 @@
 // Every event card, against the checks listed for it in data/cards.json.
+import catalogue from "../data/cards.json" with { type: "json" };
 import { test } from "node:test";
 import { CARDS, CHECKS, EVENTS } from "../game/data.js";
 import { decision } from "../game/engine.js";
@@ -20,6 +21,8 @@ import {
   table,
   task,
 } from "./helpers.js";
+
+const checks = new Map(catalogue.events.map((c) => [c.id, c.tests]));
 
 const none = (list) => assert.deepEqual(list, []);
 /** Seat 0 buys the event from the free column. */
@@ -488,7 +491,7 @@ function suitEvent(id, suit) {
 
 for (const id of [...CHECKS, ...EVENTS])
   test(`${id} ${CARDS[id].name}`, async (t) => {
-    for (const text of CARDS[id].tests) {
+    for (const text of checks.get(id)) {
       const run = EVENT_CHECKS[id]?.[text];
       assert.ok(run, `no check is written for: ${text}`);
       await t.test(text, () => run(id));

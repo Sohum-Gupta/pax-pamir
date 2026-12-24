@@ -253,7 +253,7 @@ function talkToApp() {
     const here = /^(::1|(::ffff:)?127\.)/.test(socket.remoteAddress ?? "");
     if (headers["cf-connecting-ip"] || !here) seen = Date.now();
   });
-  // An open table asks for news at least every 25 seconds.
+  // An open table asks for news at least every 10 seconds.
   setInterval(() => {
     const now = Date.now() - seen < 40_000 ? "yes" : "no";
     if (now !== before) console.log(`@guests ${(before = now)}`);
