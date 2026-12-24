@@ -152,7 +152,20 @@ const travel = () =>
 
 // ---------------------------------------------------------------- Drawing
 
+/** Drawing replaces most of the table, so whoever plays by keyboard is put back. */
 function render() {
+  const { key, do: act } = document.activeElement?.dataset ?? {};
+  const inside = $("#app :focus-visible") !== null;
+  paint();
+  if (!inside || $("#app").contains(document.activeElement)) return;
+  const again = key ? `[data-key="${key}"]` : act && `[data-do="${act}"]`;
+  const el =
+    (again && $(`#app ${again}:not(:disabled)`)) ??
+    // Not a red button: a second press of the same key would set it off.
+    $("#prompt .btn:not(.go, :disabled)");
+  el?.focus({ preventScroll: true });
+}
+function paint() {
   look();
   const { mine, targets, buttons } = current();
   // In a lesson only the right thing can be picked, so it glows.

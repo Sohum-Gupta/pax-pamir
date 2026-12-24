@@ -184,7 +184,9 @@ const NEXT = `
   const clear = (el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height) return false;
-    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    // The middle of the part that is in the window, which is where a click goes.
+    const middle = (from, to, end) => (Math.max(0, from) + Math.min(end, to)) / 2;
+    const top = document.elementFromPoint(middle(r.left, r.right, innerWidth), middle(r.top, r.bottom, innerHeight));
     return !!top && (el === top || el.contains(top));
   };
   const all = (q) => [...document.querySelectorAll(q)].filter(clear);
@@ -226,7 +228,7 @@ async function playOn(where, limit = 3000, local = true) {
   let idle = 0;
   let saved = "";
   let still = 0; // clicks since the game last moved on
-  for (; clicks < limit;) {
+  for (; clicks < limit; ) {
     const next = await run(NEXT, Math.random(), Math.random(), local);
     if (next === "over") return { clicks, over: true };
     if (next === "wait") {
@@ -269,9 +271,15 @@ async function playOn(where, limit = 3000, local = true) {
   return { clicks, over: false };
 }
 
-const SIZES = { laptop: [1440, 900], tablet: [1024, 800], phone: [390, 844] };
+const SIZES = {
+  laptop: [1440, 900],
+  tablet: [1024, 800],
+  phone: [390, 844],
+  sideways: [844, 390], // the same phone, turned
+};
 async function size([width, height]) {
   await on("POST", "/window/rect", { width, height });
+  await sleep(200); // the page hears of its new size a little later
   // The window's frame takes some of that. Ask again for what is missing.
   const [w, h] = await run("return [innerWidth, innerHeight]");
   if (w !== width || h !== height)
@@ -279,6 +287,7 @@ async function size([width, height]) {
       width: 2 * width - w,
       height: 2 * height - h,
     });
+  await sleep(200);
   return run("return innerWidth + ' x ' + innerHeight");
 }
 
