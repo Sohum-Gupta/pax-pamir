@@ -143,6 +143,8 @@ function launch(id, from, el) {
 function reveal({ card, p }, before) {
   const key = `card:${card}`;
   if (before.has(key)) return;
+  // The ribbon waits until the card is gone.
+  ribbon = Math.max(ribbon, Date.now() + 1700);
   const el = shown($(`.rival [data-key="${key}"]`));
   const home =
     el ??

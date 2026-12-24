@@ -1121,12 +1121,43 @@ i {
 #hand .card + .card {
   margin-left: 6px;
 }
-#hand.many .card + .card {
-  margin-left: calc(var(--card) * -0.26);
-}
 #hand .card:hover,
 #hand .card.sel {
   transform: translateY(-14px);
+}
+
+/* When court and hand run out of room, the cards of both lie closer together,
+   and the last of each stays whole. */
+@media (min-width: 1000px) {
+  #shelf {
+    --w: calc(var(--card) * 0.716);
+    --ends: 0px;
+    --room: calc(100vw - var(--card) - 246px - var(--ends) - 2 * var(--w));
+    --step: clamp(20px, var(--room) / var(--laps, 1), var(--w) + 7px);
+  }
+  #shelf:has(.end.can) {
+    --ends: 118px;
+  }
+  .cards {
+    gap: 0;
+  }
+  .cards .slot {
+    margin-left: 7px;
+  }
+  .cards .slot:first-child {
+    margin-left: 0;
+  }
+  #court .card,
+  #hand .card {
+    flex: none;
+    width: var(--step);
+    min-width: 0;
+    margin: 0;
+  }
+  #court .card:not(:has(~ .card)),
+  #hand .card:last-child {
+    width: var(--w);
+  }
 }
 
 /* Over the table */
@@ -2505,8 +2536,7 @@ summary {
   }
   .info {
     padding: 4px 5px;
-    grid-template-columns: minmax(0, auto) auto;
-    justify-content: start;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .icons img {
     height: 15px;
@@ -2657,6 +2687,9 @@ summary {
     border: 0;
     border-top: 3px solid #ffffff55;
     justify-content: center;
+  }
+  #hand.many .card + .card {
+    margin-left: calc(var(--card) * -0.26);
   }
   #hand .card.sel {
     transform: none;
@@ -2818,7 +2851,11 @@ summary {
 }
 @media (hover: none) {
   /* A tap leaves the last touched thing hovered. */
+  .card:hover:not(.sel) {
+    z-index: auto;
+  }
   #court .card:hover,
+  #hand .card:hover:not(.sel),
   .stall:hover {
     transform: none;
     translate: none;
