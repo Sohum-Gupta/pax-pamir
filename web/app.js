@@ -39,6 +39,7 @@ import {
   marketHTML,
   plural,
   rivalsHTML,
+  tool,
 } from "./panels.js";
 import { coachSays, coaching, gotIt, setCoaching } from "./coach.js";
 import {
@@ -184,7 +185,7 @@ function render() {
       lesson,
       choices,
       room,
-      room && chatLabel(),
+      room ? unread() : 0,
     );
   } else
     $("#prompt").innerHTML = replay
@@ -210,8 +211,6 @@ const freshPieces = () =>
   );
 
 const unread = () => room.chat.filter((m) => m.id > readChat).length;
-const chatLabel = () =>
-  `Chat${unread() ? ` <small>${unread()} new</small>` : ""}`;
 function coachHTML() {
   if (replay || (room && stopped())) return "";
   const tip = coachSays(view, focus, seenLog);
@@ -221,19 +220,6 @@ function coachHTML() {
 }
 const button = (what, label, cls = "", off = false) =>
   `<button class="btn ${cls}" data-do="${what}" ${off ? "disabled" : ""}>${label}</button>`;
-/** A standing button of the prompt. Phones show its picture instead of the word. */
-const TOOLS = {
-  undo: ["Undo", "M9 6 4 11l5 5M4 11h10a5.5 5.5 0 0 1 0 11h-3"],
-  redo: ["Redo", "m15 6 5 5-5 5M20 11H10a5.5 5.5 0 0 0 0 11h3"],
-  log: ["Log", "M5 6h14M5 12h14M5 18h9"],
-  chat: ["Chat", "M4 5h16v11H11l-5 4v-4H4z"],
-  menu: ["Menu", "M4 7h16M4 12h16M4 17h16"],
-};
-const tool = (what, n = 0, off = false) => {
-  const [word, path] = TOOLS[what];
-  return `<button class="btn tool" data-do="${what}" title="${word}" ${off ? "disabled" : ""}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${word}</span>${n ? ` <small>${n}<i> new</i></small>` : ""}</button>`;
-};
-
 /** What to click, for a choice that is made on the table itself. */
 function howTo(targets) {
   const kinds = [...new Set([...targets.keys()].map((k) => k.split(":")[0]))];
@@ -604,7 +590,7 @@ const seatName = (p) =>
   `<i class="chip" style="--c:var(--${COLORS[p]})"></i>${esc(view.players[p].name)}`;
 function showCheck(lines) {
   const html = lines
-    .map(({ check }) => {
+    .map(({ check }, i) => {
       const { coalition, points, scores, blocks, final } = check;
       const why = coalition
         ? `${title(coalition)} had ${blocks[coalition]} blocks on the map. Loyal players score by influence, and the blocks are cleared.`
@@ -612,7 +598,7 @@ function showCheck(lines) {
       return `<h2>${final ? "Final Dominance Check" : "Dominance Check"}</h2>
         ${coalition ? `<img class="crest" style="--k:var(--${coalition})" src="art/pieces/${EMBLEM[coalition]}.svg" alt="">` : ""}
         <p><b>${coalition ? `The ${title(coalition)} coalition is dominant.` : "No coalition is dominant."}</b> ${why}</p>
-        ${standings(points.map((n, p) => `<tr style="--i:${p}"><th>${seatName(p)}</th><td>${scores[p] === null ? "not loyal" : plural(scores[p], coalition ? "influence" : "cylinder").replace("influences", "influence")}</td><td><b>+${n}</b></td></tr>`))}`;
+        ${standings(points.map((n, p) => `<tr style="--i:${p}"><th>${seatName(p)}</th><td>${scores[p] === null ? "not loyal" : plural(scores[p], coalition ? "influence" : "cylinder").replace("influences", "influence")}</td><td><b>${n ? `+${n}` : "–"}</b></td>${i === lines.length - 1 ? `<td class="note">${plural(view.players[p].vp, "point")}</td>` : ""}</tr>`))}`;
     })
     .join("");
   hear("council", 0.1);
@@ -631,10 +617,23 @@ function showResult() {
   const order = players
     .map((_, p) => p)
     .sort((a, b) => players[b].vp - players[a].vp);
+  // Every check of the game, headed by whoever dominated it.
+  const checks = view.log.filter((l) => l.check).map((l) => l.check);
+  const heads = checks
+    .map(({ coalition: c }) =>
+      c
+        ? `<th><img style="--k:var(--${c})" src="art/pieces/${EMBLEM[c]}.svg" alt="${title(c)}" title="${title(c)} dominance"></th>`
+        : '<th title="No coalition was dominant">none</th>',
+    )
+    .join("");
+  const rows = order.map(
+    (p, i) =>
+      `<tr style="--i:${i}"${result.winners.includes(p) ? ' class="won"' : ""}><th>${seatName(p)}</th>${checks.map(({ points }) => `<td>${points[p] ? `+${points[p]}` : "–"}</td>`).join("")}<td><b>${players[p].vp}</b></td></tr>`,
+  );
   hear("win");
   hush(5);
   sheet(
-    `<h2>${esc(names)} ${result.winners.length > 1 ? "share the win" : "wins"}</h2><p>${result.reason === "lead" ? "A lead of 4 points ends the game at once." : "The last Dominance Check ended the game."}</p>${standings(order.map((p) => `<tr><th>${seatName(p)}</th><td><b>${players[p].vp}</b> points</td></tr>`))}`,
+    `<div class="victors" aria-hidden="true">${result.winners.map((p) => `<span class="disc">${players[p].loyalty ? `<img class="ring" src="art/pieces/dial_${players[p].loyalty}.webp" alt="">` : ""}<img src="art/pieces/dial_${COLORS[p]}.webp" alt=""></span>`).join("")}</div><h2 class="won">${esc(names)} ${result.winners.length > 1 ? "share the win" : "wins"}</h2><p>${result.reason === "lead" ? "A lead of 4 points ends the game at once." : "The last Dominance Check ended the game."}</p><table class="scores"><tr><td class="note">Dominant</td>${heads}<td class="note">Total</td></tr>${rows.join("")}</table>`,
     {
       then: () => {},
       extra:
@@ -676,7 +675,7 @@ const logSheet = () =>
 const CREDITS = `<details class="about"><summary>About and credits</summary><p class="small">Pax Pamir: Second Edition is designed by Cole Wehrle and published by Wehrlegig Games. Its art, card text and board are used and adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>, with files prepared by the <a href="https://www.rally-the-troops.com/pax-pamir/">Rally the Troops</a> module and the <a href="https://github.com/Matthieuhakim/custom-pax-pamir">Pax Pamir card maker</a>. The table's art stays under that license. Non-commercial fan project, not affiliated with or endorsed by the publisher. The music and sounds are original, played on the <a href="https://packages.ubuntu.com/noble/fluid-soundfont-gm">FluidR3</a> sound font.</p></details>`;
 const menuSheet = () =>
   sheet(
-    `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${lesson ? button("lesson:list", "Chapters") : button("market", "See the market as full cards") + button("coach", coaching() ? "Turn the coach off" : "Turn the coach on")}${button("sound", "Sound")}${
+    `<h2>Menu</h2><div class="acts menu">${button("guide", "How to play")}${lesson ? button("lesson:list", "Chapters") : button("market", "See the market as full cards") + button("coach", coaching() ? "Turn the coach off" : "Turn the coach on")}${button("sound", "Sound")}${
       lesson
         ? (room ? button("players", "Players") : "") +
           button("new", room ? "Leave the table" : "Leave the lesson")
@@ -1137,6 +1136,7 @@ function tick() {
   const { text, note, low } = chipParts(room, gain);
   draw(el, `<b>${text}</b>${note ? `<small>${note}</small>` : ""}`);
   el.classList.toggle("low", low);
+  el.classList.toggle("untimed", text === "Untimed");
   const left = Math.ceil((clockNow(room).remaining ?? Infinity) / 1000);
   if (low && left !== ticked && left <= 10 && view.decision.actor === seat)
     hear("clock");

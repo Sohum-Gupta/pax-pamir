@@ -66,6 +66,20 @@ function lastTurn(view, p) {
   return `${view.turn.p === p ? "Now" : "Last turn"}: ${did.join(", ")}`;
 }
 
+/** A standing button of the prompt. Phones show its picture instead of the word. */
+const TOOLS = {
+  undo: ["Undo", "M9 6 4 11l5 5M4 11h10a5.5 5.5 0 0 1 0 11h-3"],
+  redo: ["Redo", "m15 6 5 5-5 5M20 11H10a5.5 5.5 0 0 0 0 11h3"],
+  log: ["Log", "M5 6h14M5 12h14M5 18h9"],
+  chat: ["Chat", "M4 5h16v11H11l-5 4v-4H4z"],
+  back: ["Back", "m14 5-7 7 7 7"],
+  menu: ["Menu", "M4 7h16M4 12h16M4 17h16"],
+};
+export const tool = (what, n = 0, off = false, act = what) => {
+  const [word, path] = TOOLS[what];
+  return `<button class="btn tool" data-do="${act}" title="${word}" ${off ? "disabled" : ""}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="${path}" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${word}</span>${n ? ` <small>${n}<i> new</i></small>` : ""}</button>`;
+};
+
 const tag = (x) =>
   !x || x.bot || (x.here && !x.auto)
     ? ""
@@ -123,6 +137,7 @@ export function dominanceHTML(view) {
     : lead
       ? `${title(order[0])} lead: ${lead} of ${need}`
       : "No coalition leads";
+  const over = view.phase === "over";
   const paid = (view.checkNow ?? [])
     .map((n, p) => (n ? `${esc(view.players[p].name)} +${n}` : ""))
     .filter(Boolean)
@@ -131,11 +146,15 @@ export function dominanceHTML(view) {
     (c) =>
       `<div class="coal" style="--k:var(--${c})" data-coalition="${c}" title="${title(c)}: ${n[c]} of 12 blocks in play"><img src="art/pieces/${EMBLEM[c]}.svg" alt="${title(c)}"><span class="track">${Array.from({ length: 12 }, (_, i) => `<i class="${i < n[c] ? "on" : ""}"></i>`).join("")}</span><b data-n="${c}">${n[c]}</b></div>`,
   ).join("")}</div>
-  <p><b title="A coalition is dominant with ${need} more blocks in play than each other one">${head}</b><span class="now" title="What a Dominance Check would pay out in this position">If checked now: ${paid || "nobody scores"}.</span> ${
-    near < 9
-      ? `<strong>${near ? `Check in ${plural(near, "step")}.` : "A check is next!"}</strong>`
-      : `${plural(view.checksLeft, "check")} left, ${plural(view.deckCount, "card")} to draw.`
-  }${view.lasting.length ? ` In play: ${view.lasting.map((e) => `<button class="link" data-zoom="${e.card}" data-do="card:${e.card}">${esc(EVENT_NAME(e))}${e.p === null ? "" : ` (${esc(view.players[e.p].name)})`}</button>`).join(", ")}.` : ""}</p>`;
+  <p>${
+    over
+      ? "<b>Final position</b>The game is over."
+      : `<b title="A coalition is dominant with ${need} more blocks in play than each other one">${head}</b><span class="now" title="What a Dominance Check would pay out in this position">If checked now: ${paid || "nobody scores"}.</span> ${
+          near < 9
+            ? `<strong>${near ? `Check in ${plural(near, "step")}.` : "A check is next!"}</strong>`
+            : `${plural(view.checksLeft, "check")} left, ${plural(view.deckCount, "card")} to draw.`
+        }${view.lasting.length ? ` In play: ${view.lasting.map((e) => `<button class="link" data-zoom="${e.card}" data-do="card:${e.card}">${esc(EVENT_NAME(e))}${e.p === null ? "" : ` (${esc(view.players[e.p].name)})`}</button>`).join(", ")}.` : ""}`
+  }</p>`;
 }
 
 /** Rupees a purchase would put on each cheaper card, by column. */
