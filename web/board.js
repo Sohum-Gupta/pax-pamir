@@ -159,6 +159,18 @@ function take(host, el, n) {
   layer.append(el);
   setTimeout(() => el.remove(), 1900);
 }
+/** Crossed blades where a piece is struck down. */
+export function strike(host, place) {
+  if (calm.matches) return;
+  const [x, y] = SPOT[place]?.army ?? EDGE[place] ?? [];
+  if (x === undefined) return;
+  const el = document.createElementNS(SVG, "g");
+  el.setAttribute("class", "strike");
+  el.style.transform = `translate(${x}px,${y}px)`;
+  el.innerHTML = `<g><path class="a" d="M-34-34 26 26M14 32 32 14M24 24l11 11"/><path class="b" d="M34-34-26 26M-14 32-32 14M-24 24l-11 11"/></g>`;
+  host.querySelector(".leaving").append(el);
+  setTimeout(() => el.remove(), 1000);
+}
 /** `fresh` holds the pieces that rivals placed or moved since your last turn. */
 export function drawBoard(host, view, colors, targets, fresh = new Set()) {
   const layer = host.querySelector(".pieces");

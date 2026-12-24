@@ -70,7 +70,7 @@ export function explain(id) {
         ? [`<b>${esc(c.ability.title)}:</b> ${esc(c.ability.text)}`]
         : []),
     ],
-  )}${c.actions.length ? `<h3>Once a turn, one of</h3>${list(c.actions.map((a) => ACTION[a](c.rank)))}` : ""}${c.prize ? `<p>Whoever betrays it may take a ${title(c.prize)} prize.</p>` : ""}`;
+  )}${c.actions.length ? `<h3>Once a turn, one of</h3>${list(c.actions.map((a) => ACTION[a](c.rank)))}` : ""}${c.prize ? `<p>Whoever betrays it may take ${c.prize === "afghan" ? "an" : "a"} ${title(c.prize)} prize.</p>` : ""}`;
 }
 
 export const GUIDE = `<h2>How to play</h2><p>These are the rules in short. The lesson on the start screen teaches them move by move.</p><div class="guide">

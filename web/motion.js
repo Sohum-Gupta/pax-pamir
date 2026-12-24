@@ -62,9 +62,15 @@ function moveCards(cards, now, lines) {
     else slide(el, was.box);
   }
   if (!cards.size) return;
+  const played = lines.find((l) => l.side && l.p !== now.seat);
+  if (played) reveal(played, cards);
   // A rival's card comes out of a hidden hand, face down at first.
   for (const el of document.querySelectorAll('.rival [data-key^="card:"]'))
-    if (!cards.has(el.dataset.key) && el.offsetParent)
+    if (
+      !cards.has(el.dataset.key) &&
+      el.offsetParent &&
+      el.dataset.key !== `card:${played?.card}`
+    )
       launch(
         Number(el.dataset.key.slice(5)),
         el.closest(".rival").getBoundingClientRect(),
@@ -130,6 +136,53 @@ function launch(id, from, el) {
   move.onfinish = move.oncancel = () => {
     img.remove();
     el.style.opacity = "";
+  };
+}
+
+/** A rival's card is held up over the map before it joins their court. */
+function reveal({ card, p }, before) {
+  const key = `card:${card}`;
+  if (before.has(key)) return;
+  const el = shown($(`.rival [data-key="${key}"]`));
+  const home =
+    el ??
+    shown($(`.rival[data-player="${p}"]`)) ??
+    shown($('[data-do="tab:rivals"]'));
+  const map = $("#map").getBoundingClientRect();
+  if (!home || !map.width) return;
+  const from = (home.closest(".rival") ?? home).getBoundingClientRect();
+  const to = home.getBoundingClientRect();
+  const high = Math.min(map.height * 0.94, 360);
+  const img = new Image();
+  img.src = face(card);
+  img.className = "flying held";
+  img.style.height = `${high}px`;
+  document.body.append(img);
+  const at = (b, scale, turn = 0) =>
+    `translate(${b.left + b.width / 2}px, ${b.top + b.height / 2}px) translate(-50%, -50%) scale(${scale}) rotate(${turn}deg)`;
+  if (el) el.style.opacity = 0;
+  const move = img.animate(
+    [
+      { transform: at(from, 0.2, -6), opacity: 0, easing: GLIDE },
+      {
+        transform: at(map, 1),
+        opacity: 1,
+        offset: 0.22,
+        easing: "linear",
+      },
+      {
+        transform: at(map, 1.03),
+        opacity: 1,
+        offset: 0.78,
+        easing: "cubic-bezier(.5,0,.3,1)",
+      },
+      { transform: at(to, Math.min(1, to.height / high)), opacity: el ? 1 : 0 },
+    ],
+    { duration: 1750 },
+  );
+  move.onfinish = move.oncancel = () => {
+    img.remove();
+    if (el) el.style.opacity = "";
   };
 }
 
@@ -200,15 +253,29 @@ function toss(a, b, delay) {
 
 // ---------------------------------------------------------------- Big moments
 
+let ribbon = 0; // when the ribbon on screen will be gone
 /** A ribbon across the map that says something and leaves by itself. */
 export function banner(text, coalition = null) {
+  const wait = ribbon - Date.now();
+  if (wait > 0) {
+    ribbon += RIBBON;
+    setTimeout(() => unroll(text, coalition), wait);
+  } else {
+    ribbon = Date.now() + RIBBON;
+    unroll(text, coalition);
+  }
+}
+const RIBBON = 1500;
+function unroll(text, coalition) {
   const el = $("#banner");
   const map = $("#map").getBoundingClientRect();
   if (calm.matches || !map.width) return;
   el.style.left = `${map.left}px`;
   el.style.width = `${map.width}px`;
+  el.style.fontSize = `${Math.min(34, map.width * 0.066)}px`;
   el.style.top = `${map.top + map.height / 2}px`;
   el.replaceChildren();
+  el.dataset.coalition = coalition ?? "";
   if (coalition) {
     const img = new Image();
     img.src = `art/pieces/${EMBLEM[coalition]}.svg`;
