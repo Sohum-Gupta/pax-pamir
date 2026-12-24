@@ -2902,6 +2902,15 @@ summary {
     font-size: 13px;
   }
 }
+@media (max-width: 350px) {
+  .strip {
+    font-size: 11px;
+    letter-spacing: -0.3px;
+  }
+  .strip b {
+    font-size: 15px;
+  }
+}
 /* Phones on their side: the map and the questions left, the cards right */
 @media (max-width: 999px) and (max-height: 560px) and (orientation: landscape) {
   #app {
