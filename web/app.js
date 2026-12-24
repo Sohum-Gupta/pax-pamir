@@ -73,7 +73,7 @@ import {
   timersHTML,
   toast,
 } from "./online.js";
-import { animate, banner, petals, snapshot } from "./motion.js";
+import { animate, banner, eventsIn, petals, snapshot } from "./motion.js";
 import {
   hush,
   muteHTML,
@@ -101,6 +101,7 @@ const pace = () => {
   }
 };
 const REVEAL_DELAY = 1900; // a rival's played card is held up for everybody
+const EVENT_DELAY = 2600; // and so is an event
 const canHover = matchMedia("(hover: hover)");
 const narrow = matchMedia("(max-width: 999px)");
 
@@ -409,6 +410,7 @@ function happen(before, old, rushed = false) {
   animate(before, old, view);
   const lines = view.log.slice(old.log.length);
   held = before && lines.some((l) => l.side && l.p !== seat) ? REVEAL_DELAY : 0;
+  if (before && eventsIn(lines).length) held = EVENT_DELAY;
   if (rushed) return;
   lines
     .filter((l) => l.piece && l.from && !l.to && / removes /.test(l.text))

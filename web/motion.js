@@ -35,15 +35,18 @@ export function snapshot(rushed = false) {
   return { cards, numbers, spies };
 }
 
+let moves = 0; // so that cards of one move are held up together
 /** Plays what happened between two views, after the new one has been drawn. */
 export function animate(before, old, now) {
   if (!before) return;
+  moves++;
   const lines = now.log.slice(old.log.length);
   moveCards(before.cards, now, lines);
   if (now.log.length >= old.log.length) {
     moveCoins(old, now, lines);
     loseCards(before.cards, old, now);
     takePrizes(old, now);
+    announce(before.cards, lines, now.seat);
   }
   moveSpies(before.spies, old, now);
   for (const el of document.querySelectorAll("#app [data-n]")) {
@@ -263,8 +266,6 @@ function cross(el, from, to, arc) {
 function reveal({ card, p }, before) {
   const key = `card:${card}`;
   if (before.has(key)) return;
-  // The ribbon waits until the card is gone.
-  ribbon = Math.max(ribbon, Date.now() + 1700);
   const el = shown($(`.rival [data-key="${key}"]`));
   const home =
     el ??
@@ -272,39 +273,77 @@ function reveal({ card, p }, before) {
     shown($('[data-do="tab:rivals"]'));
   const map = $("#map").getBoundingClientRect();
   if (!home || !map.width) return;
-  const from = (home.closest(".rival") ?? home).getBoundingClientRect();
-  const to = home.getBoundingClientRect();
-  const high = Math.min(map.height * 0.94, 360);
   const img = new Image();
   img.src = face(card);
-  img.className = "flying held";
-  img.style.height = `${high}px`;
-  document.body.append(img);
+  img.style.height = `${Math.min(map.height * 0.94, 360)}px`;
+  const from = (home.closest(".rival") ?? home).getBoundingClientRect();
+  const to = home.getBoundingClientRect();
+  if (el) el.style.opacity = 0;
+  holdUp(img, from, map, to, !!el, 1750, () => {
+    if (el) el.style.opacity = "";
+  });
+}
+/** Events that were bought or fell out of the market. */
+export const eventsIn = (lines) =>
+  lines.some((l) => l.check) // a check tells its own story
+    ? []
+    : lines.filter(
+        ({ card, price, text }) =>
+          CARDS[card]?.event &&
+          (price !== undefined || text.endsWith(" discarded from the market.")),
+      );
+/** An event is held up too, with the half that does not count in the shade. */
+function announce(cards, lines, seat) {
+  const map = $("#map").getBoundingClientRect();
+  const events = eventsIn(lines);
+  if (!map.width) return;
+  events.forEach(({ card, price, p }, i) => {
+    const n = events.length;
+    const high = Math.min(360, Math.max(map.height * 0.94, 280), map.width / n);
+    const wide = high * 0.716;
+    const el = document.createElement("div");
+    const shade =
+      price !== undefined ? "#000b 27.4%, #0000 0" : "#0000 68.5%, #000b 0";
+    el.style.cssText = `width:${wide}px; height:${high}px; background:linear-gradient(${shade}), url(${face(card)}) 0 / cover`;
+    const x = map.left + map.width / 2 + (i - (n - 1) / 2) * (wide + 10);
+    const y = Math.max(map.top + map.height / 2, high / 2 + 8);
+    const spot = { left: x, top: y, width: 0, height: 0 };
+    const from = cards.get(`card:${card}`)?.box ?? spot;
+    // Whoever bought it has read it, and may have to choose on the map.
+    const time = p === seat ? 1400 : 2500;
+    holdUp(el, from, spot, { ...spot, top: y - 26 }, false, time);
+  });
+}
+/** Brings a card up to the middle, keeps it there to be read, and lets it go. */
+function holdUp(el, from, middle, to, lands, duration, then) {
+  // The ribbon waits until the card is gone.
+  ribbon = Math.max(ribbon, Date.now() + duration - 50);
+  el.className = "flying held";
+  // A replay can be quicker than that: the next move clears the last one's card.
+  for (const old of document.querySelectorAll(".held"))
+    if (old.dataset.move !== `${moves}`) old.getAnimations()[0]?.finish();
+  el.dataset.move = moves;
+  document.body.append(el);
   const at = (b, scale, turn = 0) =>
     `translate(${b.left + b.width / 2}px, ${b.top + b.height / 2}px) translate(-50%, -50%) scale(${scale}) rotate(${turn}deg)`;
-  if (el) el.style.opacity = 0;
-  const move = img.animate(
+  const small = to.height / parseFloat(el.style.height);
+  const move = el.animate(
     [
       { transform: at(from, 0.2, -6), opacity: 0, easing: GLIDE },
+      { transform: at(middle, 1), opacity: 1, offset: 0.22, easing: "linear" },
       {
-        transform: at(map, 1),
-        opacity: 1,
-        offset: 0.22,
-        easing: "linear",
-      },
-      {
-        transform: at(map, 1.03),
+        transform: at(middle, 1.03),
         opacity: 1,
         offset: 0.78,
         easing: "cubic-bezier(.5,0,.3,1)",
       },
-      { transform: at(to, Math.min(1, to.height / high)), opacity: el ? 1 : 0 },
+      { transform: at(to, Math.min(1, small || 0.9)), opacity: lands ? 1 : 0 },
     ],
-    { duration: 1750 },
+    { duration },
   );
   move.onfinish = move.oncancel = () => {
-    img.remove();
-    if (el) el.style.opacity = "";
+    el.remove();
+    then?.();
   };
 }
 
