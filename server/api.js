@@ -4,7 +4,7 @@
 //   POST /api/rooms                 open a table        { name }
 //   POST /api/rooms/:id/join        take a seat         { name, invite }
 //   POST /api/rooms/:id/door        who sits there      { invite }
-//   POST /api/rooms/:id/ask         ask for a lost seat { invite, seat, key }
+//   POST /api/rooms/:id/ask         ask for a lost seat { invite, seat, name, key }
 //   GET  /api/rooms/:id             the table as your seat sees it
 //   GET  /api/rooms/:id/wait?since= the same, once it differs from that stamp
 //   GET  /api/rooms/:id/replay      the public position after every move

@@ -287,7 +287,8 @@ export function timersHTML(room) {
 // ---------------------------------------------------------------- Players, menu, chat
 
 export function playersHTML(room, link) {
-  return `<h2>Players</h2><p>If somebody has to go, the computer can play for them until they are back.${room.host ? " A new link lets a player back into their seat from any browser, and replaces their old one." : ""}</p><table>${room.seats
+  const playing = !!room.view;
+  return `<h2>Players</h2><p>${playing ? "If somebody has to go, the computer can play for them until they are back." : "The lesson goes on without anybody who is away."}${playing && room.host ? " A new link lets a player back into their seat from any browser, and replaces their old one." : ""}</p><table>${room.seats
     .map((x, p) => {
       const state = x.bot
         ? "Computer"
@@ -299,7 +300,7 @@ export function playersHTML(room, link) {
       const may =
         !x.bot && room.status === "playing" && (room.host || p === room.me);
       const lost = room.host && !x.bot && p !== room.me;
-      return `<tr><th>${chip(p)}${esc(x.name)}${p === room.me ? " (you)" : ""}</th><td>${state}</td><td>${lost ? btn(`relink:${p}`, "New link") : ""} ${may ? btn(`auto:${p}:${x.auto ? "off" : "on"}`, x.auto ? "Give the seat back" : "Let the computer play") : ""}</td></tr>`;
+      return `<tr><th>${chip(p)}${esc(x.name)}${p === room.me ? " (you)" : ""}</th><td>${state}</td><td>${lost ? (playing ? btn(`relink:${p}`, "New link") : btn(`remove:${p}`, "Remove")) : ""} ${may ? btn(`auto:${p}:${x.auto ? "off" : "on"}`, x.auto ? "Give the seat back" : "Let the computer play") : ""}</td></tr>`;
     })
     .join(
       "",

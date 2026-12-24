@@ -573,6 +573,12 @@ const LEARN = {
 // ---------------------------------------------------------------- Sheets
 
 let afterSheet = null;
+/** An open window shuts off all that is outside it, so the question goes in. */
+const asksBox = $("#asks");
+function placeAsks() {
+  const home = $("#sheet").open ? $("#sheet") : document.body;
+  if (asksBox.parentNode !== home) home.prepend(asksBox);
+}
 function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
   const box = $("#sheet");
   hideZoom();
@@ -583,10 +589,12 @@ function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
     box.showModal();
     if (html.startsWith("<h2>")) hear("sheet");
   }
+  placeAsks();
 }
 $("#sheet").addEventListener("close", () => {
   const next = afterSheet;
   afterSheet = null;
+  placeAsks();
   $("#sheet").innerHTML = "";
   if (view) next?.();
 });
@@ -670,7 +678,8 @@ const menuSheet = () =>
   sheet(
     `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${lesson ? button("lesson:list", "Chapters") : button("market", "See the market as full cards") + button("coach", coaching() ? "Turn the coach off" : "Turn the coach on")}${button("sound", "Sound")}${
       lesson
-        ? button("new", room ? "Leave the table" : "Leave the lesson")
+        ? (room ? button("players", "Players") : "") +
+          button("new", room ? "Leave the table" : "Leave the lesson")
         : room
           ? button("replay", "Replay the game") +
             button("timers", "Clock") +
@@ -711,9 +720,29 @@ const SEATS = [
   ["Leila", "none"],
   ["Omar", "none"],
 ];
-function cover(html) {
-  $("#cover").innerHTML = `${muteHTML()}<div class="plaque">${html}</div>`;
-  $("#cover").hidden = false;
+function cover(html, screen = "") {
+  const box = $("#cover");
+  const plaque = box.querySelector(".plaque");
+  // An update of the screen that is open must not make it appear anew.
+  if (screen && !box.hidden && plaque?.dataset.screen === screen) {
+    const { id, dataset } = document.activeElement;
+    draw(plaque, html);
+    const again = [
+      ...plaque.querySelectorAll("[id], [data-do], [data-option]"),
+    ];
+    again
+      .find((el) =>
+        id
+          ? el.id === id
+          : (dataset.do && el.dataset.do === dataset.do) ||
+            (dataset.option && el.dataset.option === dataset.option),
+      )
+      ?.focus({ preventScroll: true });
+    return;
+  }
+  box.innerHTML = `${muteHTML()}<div class="plaque" data-screen="${screen}"></div>`;
+  draw(box.querySelector(".plaque"), html);
+  box.hidden = false;
 }
 function startScreen() {
   clearTimeout(timer);
@@ -873,7 +902,7 @@ function leave() {
   stopCalling();
   $("#chat").hidden = true;
   showLine();
-  $("#asks").innerHTML = "";
+  draw(asksBox, "");
 }
 /** Says how the line is, once it is worth saying. */
 function showLine() {
@@ -968,15 +997,17 @@ function arrive(next) {
   // The open clock window shows news of the clock itself.
   for (const n of fresh) if (!n.clock || !$("#clock-now")) toast(n.text);
   const asks = asksHTML(room);
-  if (asks && !drawn.get($("#asks"))) callBack("Somebody is at the door");
-  draw($("#asks"), asks);
+  if (asks && !drawn.get(asksBox)) callBack("Somebody is at the door");
+  draw(asksBox, asks);
+  placeAsks();
   if (old && room.host && !old.host)
     toast("The host is away, so you can run the table until they are back.");
   if (old?.build && old.build !== room.build) {
     if (room.status === "lobby") return location.reload();
     toast("A newer version of the game is out. Reload the page to get it.");
   }
-  if (room.status === "lobby") return cover(lobbyHTML(room, invitation()));
+  if (room.status === "lobby")
+    return cover(lobbyHTML(room, invitation()), "lobby");
   hearChat(old);
   if (room.status === "lesson") return arriveLesson(old);
   if (lesson) {
@@ -1062,6 +1093,8 @@ function arriveLesson(old) {
   }
   lesson = next;
   if (!lesson.done) render();
+  else if ($("#first-game") && finishedHTML(room) !== finishedHTML(old))
+    sheet(finishedHTML(room), { then: () => {} });
 }
 
 const timeIsUp = () =>
@@ -1363,12 +1396,12 @@ const DO = {
     menuSheet();
   },
   async remove(p) {
-    const own = Number(p) === seat;
+    const own = Number(p) === room.me;
     if (own) line.stop();
     if ((await send("remove", { seat: Number(p) })) && own) {
       keepSeat(line.id, null);
       DO.home();
-    }
+    } else if ($("#sheet").open && lesson && !lesson.done) DO.players();
   },
   timers() {
     sheet(timersHTML(room), { then: () => {} });

@@ -347,6 +347,62 @@ test("a player who lost their browser asks at the door and is let in", async () 
   assert.equal((await t.look(0)).asks.length, 0);
 });
 
+test("a seat lost before the game is found again, not doubled", async () => {
+  const t = await table("Ana", "Ben", "Cy");
+  const { invite } = t;
+  const ask = (seat, name, key) =>
+    call(`rooms/${t.id}/ask`, { body: { invite, seat, name, key } });
+  const key = "c".repeat(32);
+  assert.equal((await ask(2, "Cy", key)).answer, "wait");
+  // Seats move up when somebody leaves, and so does the question.
+  await t.act(0, "remove", { seat: 1 });
+  const [who] = (await t.look(0)).asks;
+  assert.equal(who.seat, 1);
+  assert.equal((await ask(2, "Cy", "d".repeat(32))).code, 409);
+  await t.act(0, "admit", { ask: who.id, yes: true });
+  assert.equal((await ask(2, "Cy", key)).answer, "in");
+  const { me, seats } = await call(`rooms/${t.id}`, { key });
+  assert.deepEqual([me, seats.length], [1, 2]);
+
+  // Undo has nothing to take back in a lesson, and a seat can still go.
+  await t.act(0, "learn");
+  assert.equal((await t.act(0, "undo", { move: 0 })).code, 409);
+  assert.equal((await t.act(0, "remove", { seat: 1 })).seats.length, 1);
+});
+
+test("a lesson goes on when the one it waited for leaves", async () => {
+  await app.close();
+  await open(undefined, { awayAfter: 20 });
+  const t = await table("Ana", "Ben");
+  await t.act(0, "learn");
+  const stop = new AbortController();
+  const [stay, go] = [0, 1].map(
+    (p) =>
+      (signal, since = "") =>
+        fetch(`${base}/api/rooms/${t.id}/wait?since=${since}`, {
+          headers: { authorization: `Bearer ${t.keys[p]}` },
+          signal,
+        }).then((r) => r.json()),
+  );
+  // Ana's browser keeps listening, Ben's stops.
+  let on = true;
+  const ana = (async () => {
+    let since = "";
+    while (on) since = (await stay(stop.signal, since)).stamp ?? since;
+  })().catch(() => {});
+  await go();
+  await t.act(0, "lesson", { op: "next", step: "0.0" });
+  await until(
+    () => t.look(0),
+    ({ lesson }) => lesson.picks.length === 1 && !lesson.ready.length,
+  );
+  on = false;
+  stop.abort();
+  await ana;
+  await app.close();
+  await open();
+});
+
 test("somebody else runs the table while the host is long gone", async () => {
   await app.close();
   await open(undefined, { hostAway: 30 });
