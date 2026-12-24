@@ -18,7 +18,7 @@ It needs Node 22.13 or newer, a current browser, and has no dependencies.
 ## Playing online
 
 Open a table, send the invitation link, and start once everybody is there. A
-table has a chat, optional turn clocks, undo and redo, and a replay of the whole
+table has a chat, optional turn clocks (a limit per turn, a time bank, or both), undo and redo, and a replay of the whole
 game. Games are saved after every move, so a closed browser or a restarted
 server loses nothing. If somebody has to go, the computer can play their seat.
 
