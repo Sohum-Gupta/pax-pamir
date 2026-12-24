@@ -81,7 +81,7 @@ saved file does hold every hand and the deck, so keep it private.
 
 | File              | What it does                                                 |
 | ----------------- | ------------------------------------------------------------ |
-| `server/app.js`   | The web server for a computer                                  |
+| `server/app.js`   | The web server for a computer                                |
 | `server/rooms.js` | Seats, moves, computer seats and what the host may do        |
 | `server/api.js`   | The JSON API, shared by every kind of host                   |
 | `cloud/worker.js` | The game on Cloudflare                                       |
