@@ -1,8 +1,10 @@
 // Questions about a game state. Nothing in this file changes the state.
 import {
+  BLOCKS_PER_COALITION,
   BORDERS,
   CARDS,
   COALITIONS,
+  CYLINDERS_PER_PLAYER,
   GIFTS,
   PUBLIC_WITHDRAWAL,
   REGIONS,
@@ -23,21 +25,27 @@ export const seatsFrom = (s, from) =>
 // Blocks are "afghan-0".."russian-11"; cylinders are "p0-0".."p4-9".
 export const ownerOf = (id) => id.slice(0, id.lastIndexOf("-"));
 export const cylinders = (p) => `p${p}`;
-export function piecesOf(s, owner) {
-  const ids = [];
-  for (let i = 0; `${owner}-${i}` in s.pieces; i++) ids.push(`${owner}-${i}`);
-  return ids;
-}
+// The ids never change, so they are listed once: the computer player asks for
+// them hundreds of thousands of times a turn.
+const ids = (owner, n) => Array.from({ length: n }, (_, i) => `${owner}-${i}`);
+const PIECES = Object.fromEntries([
+  ...COALITIONS.map((c) => [c, ids(c, BLOCKS_PER_COALITION)]),
+  ...[0, 1, 2, 3, 4].map((p) => [`p${p}`, ids(`p${p}`, CYLINDERS_PER_PLAYER)]),
+]);
 export const piecesAt = (s, owner, place) =>
-  piecesOf(s, owner).filter((id) => s.pieces[id] === place);
-export const countAt = (s, owner, place) => piecesAt(s, owner, place).length;
+  PIECES[owner].filter((id) => s.pieces[id] === place);
+export function countAt(s, owner, place) {
+  let n = 0;
+  for (const id of PIECES[owner]) if (s.pieces[id] === place) n++;
+  return n;
+}
 export const inPlay = (s, owner) =>
-  piecesOf(s, owner).filter((id) => s.pieces[id] !== "supply");
+  PIECES[owner].filter((id) => s.pieces[id] !== "supply");
 export const spiesOn = (s, p, card) => countAt(s, cylinders(p), `card:${card}`);
 export const tribesIn = (s, p, region) => countAt(s, cylinders(p), region);
 /** Pieces that may be placed: supply first, else anything not placed this turn. */
 export function placeable(s, owner) {
-  const all = piecesOf(s, owner);
+  const all = PIECES[owner];
   const supply = all.filter((id) => s.pieces[id] === "supply");
   return supply.length
     ? supply
@@ -328,6 +336,21 @@ export function splitPoints(scores, points) {
     place += tied.length;
   }
   return out;
+}
+/** What a Dominance Check right now would find and pay out. */
+export function checkNow(s, final = checksLeft(s) <= 1) {
+  const coalition = dominantCoalition(s);
+  const scores = s.players.map((pl, p) =>
+    !coalition
+      ? inPlay(s, cylinders(p)).length
+      : pl.loyalty === coalition
+        ? influence(s, p)
+        : null,
+  );
+  const prizes = (coalition ? [5, 3, 1] : [3, 1]).map((n) =>
+    final ? 2 * n : n,
+  );
+  return { final, coalition, scores, points: splitPoints(scores, prizes) };
 }
 export function winners(s) {
   const keys = s.players.map((pl, p) => [
