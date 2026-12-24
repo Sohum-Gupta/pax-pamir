@@ -1058,7 +1058,11 @@ document.addEventListener("click", (event) => {
     return cut < 0 ? DO[what]() : DO[what.slice(0, cut)](what.slice(cut + 1));
   }
   if (el.closest("#sheet") || busy) return;
-  pick(el.dataset.key);
+  // A card in a rival's panel stands for the rival when only the rival counts.
+  const { targets } = current();
+  const holder = el.parentElement.closest("[data-key]");
+  const key = [el, holder].find((x) => targets.has(x?.dataset.key)) ?? el;
+  pick(key.dataset.key);
 });
 document.addEventListener("keydown", (event) => {
   const spot = event.target.closest?.('#map [role="button"]');

@@ -10,6 +10,7 @@ the computer. All 100 court cards and all 16 events work.
 ```sh
 npm start                 # the table, at http://localhost:3000
 npm test                  # every card, every ruling, random games, the server
+npm run test:browser -- chrome   # whole games in a real browser, or firefox, safari
 npm run simulate -- 100   # 100 random games for each player count
 ```
 
@@ -64,7 +65,7 @@ saved file does hold every hand and the deck, so keep it private.
 | `scripts/play.js` | Hosts from this computer, with a public address              |
 | `web/net.js`      | The browser's live connection, and the seats it holds        |
 | `web/online.js`   | Lobby, clock, chat, replay and players screens               |
-| `game/policy.js`  | The computer player: one step ahead, using public facts only |
+| `game/policy.js`  | The computer player: plans its turn, using public facts only |
 
 ## Using the engine
 

@@ -26,6 +26,7 @@ const TYPES = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
+  ".woff2": "font/woff2",
 };
 const PUBLIC = ["web", "game", "data"];
 const LIMITS = { create: 20, all: 600 }; // requests a minute from one address

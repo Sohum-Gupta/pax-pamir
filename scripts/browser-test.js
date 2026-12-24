@@ -212,6 +212,7 @@ const NEXT = `
   return tabs.length ? css(pick(tabs)) : "wait";`;
 
 const failures = [];
+const recent = []; // the last clicks, to explain a game that gets stuck
 async function inspect(where) {
   for (const problem of await run(INSPECT)) {
     if (failures.some((f) => f.includes(problem))) continue;
@@ -220,7 +221,7 @@ async function inspect(where) {
   }
 }
 /** Plays until the game is over, or for \`limit\` clicks. */
-async function playOn(where, limit = 3000, local = true) {
+async function playOn(where, limit = 800, local = true) {
   let clicks = 0;
   let idle = 0;
   for (; clicks < limit;) {
@@ -232,6 +233,12 @@ async function playOn(where, limit = 3000, local = true) {
       continue;
     }
     try {
+      recent.push(
+        await run(
+          `const el = document.querySelector("[data-now]"); return (el?.dataset.do ?? el?.dataset.key) + " | " + document.querySelector("#prompt").innerText.slice(0, 90).replaceAll("\\n", " ");`,
+        ),
+      );
+      if (recent.length > 8) recent.shift();
       await click(next);
       clicks++;
       idle = 0;
@@ -279,7 +286,10 @@ async function localGame(name) {
   await click("#setup .btn.go");
   const { clicks, over } = await playOn(name);
   await inspect(`${name} end`);
-  if (!over) failures.push(`${name}: the game did not end in ${clicks} clicks`);
+  if (!over)
+    failures.push(
+      `${name}: the game did not end in ${clicks} clicks. Last ones:\n    ${recent.join("\n    ")}`,
+    );
   console.log(`  ${name} (${real}): a whole game, ${clicks} clicks`);
 }
 

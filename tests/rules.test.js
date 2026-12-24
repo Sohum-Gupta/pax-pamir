@@ -719,6 +719,16 @@ test("rupees on a discarded event wait for the next card", () => {
   assert.deepEqual(act(s, "end").market[0][0], { card: next, rupees: 2 });
 });
 
+test("an event that is discarded leaves its rupees to the next card", () => {
+  const s = market(table([{}, {}]), 0, 0, 109, 2);
+  market(s, 0, 1, undefined, 1);
+  const next = s.market[0][1].card;
+  const now = act(s, "end");
+  assert.ok(now.discard.includes(109));
+  assert.deepEqual(now.market[0][0], { card: next, rupees: 3 });
+  assert.equal(now.removed, 0);
+});
+
 test("every court card without an ability can be played by any loyalty", () => {
   for (const id of COURT_CARDS)
     for (const loyalty of ["afghan", "british", "russian"]) {

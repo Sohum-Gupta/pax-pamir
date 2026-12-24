@@ -1,3 +1,33 @@
+@font-face {
+  font-family: "Alegreya Sans";
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/alegreya-sans-400.woff2);
+}
+@font-face {
+  font-family: "Alegreya Sans";
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/alegreya-sans-500.woff2);
+}
+@font-face {
+  font-family: "Alegreya Sans";
+  font-weight: 700;
+  font-display: swap;
+  src: url(fonts/alegreya-sans-700.woff2);
+}
+@font-face {
+  font-family: "Alegreya Sans";
+  font-weight: 800;
+  font-display: swap;
+  src: url(fonts/alegreya-sans-800.woff2);
+}
+@font-face {
+  font-family: "Libre Baskerville";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url(fonts/libre-baskerville.woff2);
+}
 :root {
   color-scheme: light;
   --paper: #f6f1e3;
