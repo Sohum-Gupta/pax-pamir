@@ -73,7 +73,7 @@ async function openTunnel() {
       if (!url || !text.includes("Registered tunnel connection")) return;
       clearTimeout(slow);
       address = url;
-      done();
+      listed(url).then(done);
     });
     tunnel.on("error", fail);
     tunnel.on("exit", () => {
@@ -86,6 +86,31 @@ async function openTunnel() {
       );
     });
   });
+}
+
+/**
+ * Waits until the new name can be looked up everywhere. Opening a link before
+ * that makes a network remember "not found" for a minute. So this asks a public
+ * directory over HTTPS, and never this computer's own.
+ */
+async function listed(url) {
+  const { hostname } = new URL(url);
+  for (let i = 0; i < 40; i++) {
+    const answer = await fetch(
+      `https://cloudflare-dns.com/dns-query?name=${hostname}&type=A`,
+      {
+        headers: { accept: "application/dns-json" },
+        signal: AbortSignal.timeout(3000),
+      },
+    )
+      .then((x) => x.json())
+      .catch(() => null);
+    if (answer?.Status === 0 && answer.Answer?.length) return;
+    await new Promise((done) => setTimeout(done, 750));
+  }
+  console.log(
+    "The address is slow to appear. Give it a minute before using it.",
+  );
 }
 
 const wifi = () =>
