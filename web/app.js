@@ -271,6 +271,15 @@ function howTo(targets) {
   const name = kinds.length === 1 && what[kinds[0]];
   return `${canHover.matches ? "Click" : "Tap"} ${name ? `a glowing ${name}` : "anything that glows"}.`;
 }
+/** What just became of an offer, and why there may be nothing to pay with. */
+function aboutBribe(choices) {
+  const { text } = view.log.at(-1);
+  const refused = text.endsWith(" refuses.") ? `${esc(text)} ` : "";
+  const poor = choices.some((c) => c.id === "pay" || c.id === "skip")
+    ? ""
+    : "You cannot pay that.";
+  return refused + poor;
+}
 /** The engine's question, with a word on how to answer it. */
 function ask(decision, targets) {
   if (decision.type === "main")
@@ -283,10 +292,18 @@ function ask(decision, targets) {
   const how =
     decision.type === "loyalty"
       ? "You score when it dominates. You can switch later."
-      : howTo(targets);
+      : decision.type === "bribe"
+        ? aboutBribe(decision.choices)
+        : howTo(targets);
   return `<b>${title}</b> ${how}`;
 }
 
+/** What the others wait for, where "is playing" would leave them guessing. */
+const DOING = {
+  loyalty: "is choosing a first loyalty",
+  bribe: "is deciding about a bribe",
+  bribeOffer: "is answering an offer",
+};
 function promptHTML(mine, main, choices) {
   const news = main ? Math.max(0, view.log.length - seenLog) : 0;
   const { undo: back, redo: forth } = travel();
@@ -310,7 +327,7 @@ function promptHTML(mine, main, choices) {
   if (room && timeIsUp())
     return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${clock}${menu}`;
   if (!mine) {
-    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(lately())}</span>${clock}${room ? "" : tool("hurry")}${menu}`;
+    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} ${DOING[view.decision.type] ?? "is playing"}.</b> ${esc(lately())}</span>${clock}${room ? "" : tool("hurry")}${menu}`;
   }
   const text = focus
     ? focusText(view, main, choices)
@@ -357,6 +374,11 @@ function choiceButton(c, view) {
   return button(`choose:${c.id}`, label, strong ? "go" : "");
 }
 
+/** Nobody can afford a card that is not offered, unless something else is wrong. */
+function tooDear({ favored, players }, column) {
+  const price = column * (favored === "military" ? 2 : 1);
+  return `It costs ${plural(price, "rupee")} and you have ${players[seat].rupees}.`;
+}
 /** What the picked thing is, or why nothing can be done with it. */
 function focusText(view, main, choices) {
   if (!focus.startsWith("card:"))
@@ -375,7 +397,7 @@ function focusText(view, main, choices) {
     if (buy)
       return `${name}${effect}${buy.cost ? `${plural(buy.cost, "rupee")}, spread over the cheaper cards.` : "It is free."}${slot.rupees ? ` You collect the ${slot.rupees} on it.` : ""}`;
     if (c.ifPurchased?.key === "public-withdrawal") return name + effect;
-    return `${name}${effect}${!actions ? "You have no actions left." : paid.includes(id) ? "You put rupees on it this turn, so it has to wait." : "You cannot afford it."}`;
+    return `${name}${effect}${!actions ? "You have no actions left." : paid.includes(id) ? "You put rupees on it this turn, so it has to wait." : tooDear(view, row.indexOf(slot))}`;
   }
   if (me.hand?.includes(id)) {
     const c1 = choices[0];
@@ -851,34 +873,60 @@ function learnHTML() {
   return `<h2>New to the game?</h2><p>Learn it on the real table, one move at a time. ${online ? "To learn with friends, open a table below and choose <b>Learn together</b> when they are in." : ""}</p>
     <div class="acts">${button("lesson:start", under ? `Go on with chapter ${kept.chapter + 1} of ${CHAPTERS.length}` : "Learn to play", "go")}${under || kept?.done ? button("lesson:list", "Chapters") + button("lesson:practice", "Play a coached game") : ""}</div>`;
 }
+const SETUP = "pax-pamir-setup";
+/** Who sat here last time, or one person against two computers. */
+function lastSetup() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SETUP));
+    if (
+      kept?.length === SEATS.length &&
+      kept.every(([name, kind]) => typeof name === "string" && KINDS[kind])
+    )
+      return kept;
+  } catch {
+    // Then the usual players it is.
+  }
+  const [[name, kind], ...others] = SEATS;
+  return [[remembered() || name, kind], ...others];
+}
 function deviceScreen() {
   const saved = stored();
   cover(`${TITLE}
     ${online ? "" : learnHTML()}
     ${saved ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>` : ""}
     <form id="setup"><p>Two to five players share this device.</p>
-    ${SEATS.map(
-      ([name, kind], i) =>
-        `<div class="seat"><i class="chip" style="--c:var(--${COLORS[i]})"></i><input id="name${i}" aria-label="Name of player ${i + 1}" maxlength="14" value="${name}"><select id="kind${i}" aria-label="Who plays seat ${i + 1}">${Object.entries(
-          KINDS,
-        )
-          .map(
-            ([k, v]) =>
-              `<option value="${k}" ${k === kind ? "selected" : ""}>${v}</option>`,
+    ${lastSetup()
+      .map(
+        ([name, kind], i) =>
+          `<div class="seat"><i class="chip" style="--c:var(--${COLORS[i]})"></i><input id="name${i}" aria-label="Name of player ${i + 1}" maxlength="14" value="${esc(name)}"><select id="kind${i}" aria-label="Who plays seat ${i + 1}">${Object.entries(
+            KINDS,
           )
-          .join("")}</select></div>`,
-    ).join("")}
+            .map(
+              ([k, v]) =>
+                `<option value="${k}" ${k === kind ? "selected" : ""}>${v}</option>`,
+            )
+            .join("")}</select></div>`,
+      )
+      .join("")}
     <details><summary>House rules</summary>${rulesHTML(DEFAULT_OPTIONS)}</details>
     <p id="oops" role="alert"></p><div class="acts"><button class="btn ${saved ? "" : "go"}">Start a new game</button>${button("guide", "How to play")}${online ? button("home", "Back") : ""}</div></form>${CREDITS}`);
 }
 function begin() {
-  const list = SEATS.map(([fallback], i) => ({
-    name: $(`#name${i}`).value.trim() || fallback,
-    kind: $(`#kind${i}`).value,
-  })).filter((x) => x.kind !== "none");
+  const setup = SEATS.map(([fallback], i) => [
+    $(`#name${i}`).value.trim() || fallback,
+    $(`#kind${i}`).value,
+  ]);
+  const list = setup
+    .map(([name, kind]) => ({ name, kind }))
+    .filter((x) => x.kind !== "none");
   if (list.length < 2 || !list.some((x) => x.kind === "person")) {
     $("#oops").textContent = "Pick at least two players, one of them a person.";
     return;
+  }
+  try {
+    localStorage.setItem(SETUP, JSON.stringify(setup));
+  } catch {
+    // They will have to set it up again.
   }
   const options = chosenRules();
   leave();
