@@ -2126,6 +2126,9 @@ summary {
 #prompt:has(.coach) {
   flex-wrap: wrap;
 }
+#prompt:has(.coach) .say {
+  flex-basis: 280px;
+}
 .coach {
   order: -1;
   flex: 1 0 100%;
@@ -2189,6 +2192,14 @@ summary {
 }
 
 /* Very big windows */
+@container (min-width: 237px) and (min-height: 100px) {
+  /* Only the picture, not the words printed below it. */
+  .stall .scene.wide img {
+    width: 184%;
+    left: -42%;
+    margin-top: -76%;
+  }
+}
 @container (min-width: 420px) and (min-height: 100px) {
   .name,
   .info .name.long {
@@ -2265,8 +2276,20 @@ summary {
   .coins img {
     height: 15px;
   }
+  .info .name.long {
+    font-size: 12px;
+    letter-spacing: -0.3px;
+  }
   .stall.event .where {
     grid-column: 1 / -1;
+  }
+}
+@container (min-width: 237px) and (min-height: 50px) and (max-height: 66px) {
+  .stall.event .name.long {
+    display: -webkit-box;
+    white-space: normal;
+    font-size: 13px;
+    line-height: 1.1;
   }
 }
 @container (max-width: 236px) {
@@ -2378,6 +2401,19 @@ summary {
   }
 }
 @media (min-width: 1000px) and (max-width: 1200px) {
+  /* Many answers move to a second row before they squeeze the question. */
+  #prompt {
+    flex-wrap: wrap;
+  }
+  #prompt .tool:disabled {
+    display: none;
+  }
+  .say {
+    flex-basis: 215px;
+  }
+  .learning .say {
+    flex-basis: 60%;
+  }
   #dominance {
     grid-template-columns: minmax(0, 0.6fr) minmax(0, 1fr);
     padding-inline: 10px;
@@ -2892,6 +2928,10 @@ summary {
 
 /* Small phones: the map gives way so that the cards have room */
 @media (max-width: 599px) and (max-height: 760px) {
+  /* The list of actions needs the map's room for one step. */
+  #app:has(.six) #map {
+    display: none;
+  }
   #map svg {
     max-height: 25vh;
   }
@@ -2949,6 +2989,23 @@ summary {
   }
   .learning .say {
     font-size: 14.5px;
+  }
+  /* Neither does the list of actions leave room for the map. */
+  #app:has(.six) :is(#map, #dominance) {
+    visibility: hidden;
+  }
+  /* The coach needs the room of the coalitions for a while. */
+  #app:has(.coach) #dominance {
+    display: none;
+  }
+  .coach {
+    padding: 2px 2px 4px 0;
+    border: 0;
+    font-size: 13.5px;
+    line-height: 1.12;
+  }
+  .coach > b {
+    display: none;
   }
   #hand {
     height: 62px;
