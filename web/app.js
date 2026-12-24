@@ -106,7 +106,7 @@ let seats = []; // { name, bot }
 let seat = 0; // whose view is on screen
 let focus = null; // the thing picked up, as a target key
 let seenLog = 0; // log lines this seat has already lived through
-let held = false; // whether a rival's card is being held up
+let held = 0; // how long a rival's card is being held up
 let hurry = false; // rush the computer seats until a person must decide
 let timer = 0;
 let sure = false; // "End turn early" was pressed once already
@@ -191,6 +191,12 @@ function paint() {
   $("#court").innerHTML = courtHTML(view, ui);
   $("#hand").innerHTML = handHTML(view, ui);
   $("#hand").classList.toggle("many", view.players[seat].handCount > 3);
+  // How closely the cards of the shelf have to lie, see style.css.
+  const { court, hand } = view.players[seat];
+  $("#shelf").style.setProperty(
+    "--laps",
+    Math.max(1, court.length - 1 + Math.max(0, (hand?.length ?? 0) - 1)),
+  );
   if (lesson) {
     const choices = mine
       ? buttons.map((c) => choiceButton(c, view)).join("") +
@@ -383,7 +389,7 @@ function change(next) {
 function happen(before, old, rushed = false) {
   animate(before, old, view);
   const lines = view.log.slice(old.log.length);
-  held = !!before && lines.some((l) => l.side && l.p !== seat);
+  held = before && lines.some((l) => l.side && l.p !== seat) ? REVEAL_DELAY : 0;
   if (rushed) return;
   lines
     .filter((l) => l.piece && l.from && !l.to && / removes /.test(l.text))
@@ -398,7 +404,8 @@ function happen(before, old, rushed = false) {
   if (view.dominant !== old.dominant && !lines.some((l) => l.check)) {
     const c = view.dominant;
     banner(c ? `${title(c)} dominance` : "No coalition dominates", c);
-    hear("pledge", 0.3);
+    hear("pledge", held ? 1.7 : 0.3);
+    if (held) held += 1400;
   }
 }
 /** Shows a Dominance Check or the result, if one just happened. */
@@ -419,7 +426,7 @@ function advance() {
     timer = setTimeout(
       () =>
         make(actor, pickMove(session.game, Math.random, seats[actor].level)),
-      hurry ? 0 : held ? REVEAL_DELAY : BOT_DELAY,
+      hurry ? 0 : held || BOT_DELAY,
     );
     return;
   }
