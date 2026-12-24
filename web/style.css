@@ -66,7 +66,7 @@ i {
   display: grid;
   gap: 8px 12px;
   padding: 8px 12px 0;
-  --map-h: calc(100vh - var(--card) - 224px);
+  --map-h: calc(100vh - var(--card) - 246px);
   --stalls: clamp(430px, 100vw - 36px - var(--map-h) * 1.76, 50vw);
   --meter: clamp(330px, 29vw, 480px);
   grid-template:
@@ -326,6 +326,21 @@ i {
 }
 .piece rect {
   fill: none;
+}
+.piece.fresh rect {
+  fill: #fff;
+  opacity: 0.85;
+  stroke: #0d3a55;
+  stroke-width: 2;
+}
+#map :focus {
+  outline: none;
+}
+#map .region:focus-visible,
+#map .border:focus-visible,
+#map .piece:focus-visible rect {
+  stroke: #000;
+  stroke-width: 5;
 }
 .piece.can {
   pointer-events: auto;
@@ -774,14 +789,88 @@ i {
 #zoom {
   position: fixed;
   z-index: 50;
-  width: clamp(260px, 46vh, 400px);
-  aspect-ratio: 744 / 1039;
+  display: flex;
+  overflow: hidden;
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.12s;
-  border-radius: 4.8% / 3.5%;
+  border-radius: 14px;
   box-shadow: 0 14px 40px #000c;
-  background: center / cover;
+  background: var(--sheet);
+}
+#zoom img {
+  width: clamp(250px, 44vh, 380px);
+  aspect-ratio: 744 / 1039;
+  align-self: start;
+}
+#zoom div,
+.reading > div {
+  width: 270px;
+  padding: 12px 16px;
+  line-height: 1.25;
+}
+#zoom h3,
+.reading h3,
+.guide h3 {
+  margin: 0 0 4px;
+  font: 700 15px/1.25 var(--serif);
+}
+#zoom h3:not(:first-child),
+.reading h3:not(:first-child) {
+  margin-top: 12px;
+}
+#zoom ul,
+.reading ul,
+.guide ul {
+  margin: 0;
+  padding-left: 17px;
+}
+#zoom li,
+.guide li {
+  margin-bottom: 4px;
+}
+#zoom p,
+.reading p {
+  margin: 8px 0 0;
+}
+.reading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.reading > div {
+  flex: 1 1 270px;
+}
+.guide {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 16px 28px;
+  max-width: 920px;
+}
+.guide p {
+  margin: 0 0 6px;
+}
+.did {
+  grid-column: 1 / -1;
+  margin: 0;
+  height: 19px;
+  line-height: 19px;
+  color: var(--soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.strip {
+  display: none;
+}
+.now {
+  font-weight: 700;
+}
+summary {
+  cursor: pointer;
+  font-weight: 700;
+  min-height: 34px;
+  align-content: center;
 }
 #zoom.on {
   opacity: 1;
@@ -1187,7 +1276,7 @@ td:last-child {
   #app {
     gap: 6px 10px;
     padding-top: 6px;
-    --map-h: calc(100vh - var(--card) - 208px);
+    --map-h: calc(100vh - var(--card) - 230px);
   }
   #market {
     gap: 4px 6px;
@@ -1221,7 +1310,7 @@ td:last-child {
   #app {
     grid-template:
       "dom" auto "map" auto "prompt" auto "tabs" auto "panel" minmax(0, 1fr)
-      "shelf" auto / minmax(0, 1fr);
+      "me" auto "shelf" auto / minmax(0, 1fr);
     gap: 6px;
     padding: 6px 6px 0;
   }
@@ -1305,6 +1394,11 @@ td:last-child {
     left: -86%;
     margin-top: -31%;
   }
+  .stall .scene.wide img {
+    width: 300%;
+    left: -100%;
+    margin-top: -118%;
+  }
   .info {
     padding: 4px 5px;
   }
@@ -1382,13 +1476,50 @@ td:last-child {
     flex: none;
   }
   #dial {
+    grid-area: me;
+  }
+  #dial .disc,
+  #dial dl {
     display: none;
+  }
+  .strip {
+    flex: 1;
+    display: flex;
+    justify-content: space-between;
+    list-style: none;
+    margin: 0;
+    padding: 0 6px;
+    line-height: 1.1;
+    text-align: center;
+    font-size: 13px;
+  }
+  .strip b,
+  .strip li > img {
+    height: 21px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    margin: auto;
+    font: 700 17px var(--serif);
+  }
+  .strip b img {
+    height: 17px;
+  }
+  .strip li > img {
+    padding: 3px 5px;
+    border-radius: 5px;
+    background: var(--k);
+  }
+  .did {
+    height: auto;
+    white-space: normal;
   }
   #hand {
     grid-area: shelf;
     margin: 0 -6px;
-    height: 116px;
-    padding: 10px 10px 0;
+    height: 104px;
+    padding: 8px 10px 0;
     overflow: hidden;
     background: color-mix(in srgb, var(--red) 45%, #000);
     border: 0;
@@ -1397,6 +1528,13 @@ td:last-child {
   }
   #hand .card.sel {
     transform: none;
+  }
+  #hand:empty {
+    height: 10px;
+    padding: 0;
+  }
+  #prompt .btn:disabled {
+    display: none;
   }
   #prompt {
     flex-wrap: wrap;

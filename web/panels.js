@@ -38,6 +38,26 @@ function spies(view, id) {
 const flag = (key, ui) =>
   `${ui.targets.has(key) && !ui.quiet ? " can" : ""}${ui.focus === key ? " sel" : ""}`;
 
+/** What a rival did on their latest turn, from the log, in a few words. */
+function lastTurn(view, p) {
+  const log = view.log.map((l) => (l.p === p ? l : { ...l, text: "" }));
+  const from = log.findLastIndex((l) => l.start && l.p === p);
+  if (from < 0) return "";
+  const { name } = view.players[p];
+  const did = log
+    .slice(from + 1)
+    .filter((l) => l.turn === p && l.text.startsWith(`${name} `))
+    .map((l) => l.text.slice(name.length + 1).replace(/\.$/, ""))
+    .filter((text) =>
+      /^(buys|plays|uses|is |battles|takes .* prize)/.test(text),
+    )
+    .map((text) =>
+      text.replace(/ for \d+ rupees?/, "").replace(/ and collects \d+/, ""),
+    );
+  if (!did.length) return view.turn.p === p ? "" : "Last turn: took no action";
+  return `${view.turn.p === p ? "Now" : "Last turn"}: ${did.join(", ")}`;
+}
+
 const tag = (x) =>
   !x || x.bot || (x.here && !x.auto)
     ? ""
@@ -63,7 +83,7 @@ export function rivalsHTML(view, ui) {
               return `<button class="mini${flag(`card:${card}`, ui)}" data-key="card:${card}" data-zoom="${card}" style="--s:var(--${c.suit})" aria-label="${esc(c.name)}"><span class="bar"><img src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${c.rank}</span>${painting(card)}${spies(view, card)}</button>`;
             })
             .join("") || '<i class="none">No court cards yet</i>'
-        }</span>
+        }</span><p class="did" title="${esc(lastTurn(view, p))}">${esc(lastTurn(view, p))}</p>
       </section>`;
     })
     .join("");
@@ -92,14 +112,16 @@ export function dominanceHTML(view) {
     .reduce((a, b) => Math.min(a, b), 9);
   const head = view.dominant
     ? `${title(view.dominant)} dominant`
-    : lead
-      ? `${title(order[0])} lead by ${lead}`
-      : "No coalition leads";
+    : `${lead ? `${title(order[0])} lead by ${lead}` : "No coalition leads"}, ${need} needed`;
+  const paid = (view.checkNow ?? [])
+    .map((n, p) => (n ? `${esc(view.players[p].name)} +${n}` : ""))
+    .filter(Boolean)
+    .join(", ");
   return `<div class="coals">${COALITIONS.map(
     (c) =>
       `<div class="coal" style="--k:var(--${c})" title="${title(c)}: ${n[c]} of 12 blocks in play"><img src="art/pieces/${EMBLEM[c]}.svg" alt="${title(c)}"><span class="track">${Array.from({ length: 12 }, (_, i) => `<i class="${i < n[c] ? "on" : ""}"></i>`).join("")}</span><b>${n[c]}</b></div>`,
   ).join("")}</div>
-  <p><b>${head}</b>${view.dominant ? "Its followers would score now." : `Dominance takes a lead of ${need}.`} ${
+  <p><b>${head}</b><span class="now" title="What a Dominance Check would pay out in this position">A check now: ${paid || "nobody scores"}.</span> ${
     near < 9
       ? `<strong>Check ${near ? `${near} from the edge` : "at the edge"}.</strong>`
       : `${plural(view.checksLeft, "check")} left, ${plural(view.deckCount, "card")} to draw.`
@@ -155,7 +177,12 @@ export function dialHTML(view) {
     [pl.taxShelter, "tax shelter"],
     [pl.prizes.length, "prizes"],
   ];
-  return `<div class="disc">${pl.loyalty ? `<img class="ring" src="art/pieces/dial_${pl.loyalty}.webp" alt="Loyal to the ${title(pl.loyalty)} coalition">` : ""}<img src="art/pieces/dial_${color}.webp" alt="">
+  // Phones have no room for the dial, so its main facts also come as a strip.
+  const strip = [
+    [`${rupee}${pl.rupees}`, "rupees"],
+    ...facts.map(([v, k]) => [v, k === "tax shelter" ? "sheltered" : k]),
+  ];
+  return `<ul class="strip">${pl.loyalty ? `<li><img style="--k:var(--${pl.loyalty})" src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="Loyal to"><span>${title(pl.loyalty)}</span></li>` : ""}${strip.map(([v, k]) => `<li><b>${v}</b><span>${k}</span></li>`).join("")}</ul><div class="disc">${pl.loyalty ? `<img class="ring" src="art/pieces/dial_${pl.loyalty}.webp" alt="Loyal to the ${title(pl.loyalty)} coalition">` : ""}<img src="art/pieces/dial_${color}.webp" alt="">
     <span class="cash" title="Your rupees">${rupee}${pl.rupees}</span>${gifts.map((g) => `<img class="gift" src="art/pieces/cylinder_${color}.svg" alt="${g}-rupee gift" style="left:${GIFT_SPOT[g][0]}%;top:${GIFT_SPOT[g][1]}%">`).join("")}</div>
     <dl>${facts.map(([v, k]) => `<div><dd>${v}</dd><dt>${k}</dt></div>`).join("")}</dl>`;
 }

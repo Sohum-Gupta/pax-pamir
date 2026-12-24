@@ -5,6 +5,7 @@
 import { REGIONS } from "./data.js";
 import { decision } from "./engine.js";
 import {
+  checkNow,
   checksLeft,
   courtLimit,
   cylinders,
@@ -42,6 +43,7 @@ export function viewFor(s, p = null) {
     })),
     rulers: Object.fromEntries(REGIONS.map((r) => [r, rulerOf(s, r)])),
     dominant: dominantCoalition(s),
+    checkNow: checkNow(s).points,
     spyTrack: spyTrack(s),
     turn: {
       p: s.turn.p,

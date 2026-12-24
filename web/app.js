@@ -3,7 +3,7 @@
 // `session`, played on this device, or `room`, an online table whose server
 // runs the game and sends this seat's view after every change.
 import { CARDS, title } from "../game/data.js";
-import { actorOf, createGame } from "../game/engine.js";
+import { DEFAULT_OPTIONS, actorOf, createGame } from "../game/engine.js";
 import {
   canTravel,
   load,
@@ -43,12 +43,14 @@ import {
   playersHTML,
   quiet,
   replayHTML,
+  rulesHTML,
   seatLinkHTML,
   setQuiet,
   timersHTML,
   toast,
 } from "./online.js";
 import { layout, press } from "./targets.js";
+import { GUIDE, explain } from "./words.js";
 
 const $ = (s) => document.querySelector(s);
 const STORE = "pax-pamir-table";
@@ -71,6 +73,7 @@ let focus = null; // the thing picked up, as a target key
 let seenLog = 0; // log lines this seat has already lived through
 let hurry = false; // rush the computer seats until a person must decide
 let timer = 0;
+let sure = false; // "End turn early" was pressed once already
 
 const people = () => seats.filter((x) => !x.bot).length;
 const stopped = () =>
@@ -100,7 +103,7 @@ function render() {
   $("#rivals").innerHTML = rivalsHTML(view, ui);
   $("#dominance").innerHTML = dominanceHTML(view);
   $("#market").innerHTML = marketHTML(view, ui);
-  drawBoard($("#map"), view, COLORS, targets);
+  drawBoard($("#map"), view, COLORS, targets, main ? freshPieces() : undefined);
   $("#dial").innerHTML = dialHTML(view);
   $("#court").innerHTML = courtHTML(view, ui);
   $("#hand").innerHTML = handHTML(view, ui);
@@ -113,6 +116,15 @@ function render() {
   $("#shelf").style.setProperty("--me", `var(--${COLORS[seat]})`);
   $("#app").dataset.color = COLORS[seat];
 }
+
+/** Pieces that rivals put down or moved since this seat last had a turn. */
+const freshPieces = () =>
+  new Set(
+    view.log
+      .slice(seenLog)
+      .filter((l) => l.piece && l.p !== seat)
+      .map((l) => l.piece),
+  );
 
 const button = (what, label, cls = "", off = false) =>
   `<button class="btn ${cls}" data-do="${what}" ${off ? "disabled" : ""}>${label}</button>`;
@@ -147,7 +159,9 @@ function promptHTML(mine, main, choices) {
   const text = focus
     ? focusText(view, main, choices)
     : main && view.turn.actions === 2 && !view.turn.used.length
-      ? "<b>Your turn.</b> Pick a card in the market, your hand or your court."
+      ? narrow.matches
+        ? "<b>Your turn.</b> Pick any card."
+        : "<b>Your turn.</b> Pick a card in the market, your hand or your court."
       : esc(view.decision.title);
   const shown = choices.map((c) => choiceButton(c, view)).join("");
   const pips = main
@@ -175,7 +189,13 @@ function choiceButton(c, view) {
     label = `<img src="art/pieces/${EMBLEM[c.coalition]}.svg" alt="">${label}`;
   if (c.suit)
     label = `<img src="art/pieces/suit_${c.suit}.svg" alt="">${label}`;
-  if (op === "end" && view.turn.actions) label = "End turn early";
+  if (op === "end" && view.turn.actions) {
+    // It cannot be undone, so it takes a second press.
+    const left = plural(view.turn.actions, "action");
+    const early = narrow.matches ? "End turn" : "End turn early";
+    label = sure ? `Give up ${left}` : early;
+    return button(sure ? `choose:${c.id}` : "sure", label, sure ? "go" : "");
+  }
   return button(`choose:${c.id}`, label, strong ? "go" : "");
 }
 
@@ -221,6 +241,7 @@ function change(next) {
   const oldLog = session.game.log.length;
   session = next;
   focus = null;
+  sure = false;
   store();
   render();
   fly(before);
@@ -242,7 +263,14 @@ function advance() {
   if (actor === null) return;
   if (seats[actor].bot) {
     timer = setTimeout(
-      () => change(play(session, actor, pickMove(session.game))),
+      () =>
+        change(
+          play(
+            session,
+            actor,
+            pickMove(session.game, Math.random, seats[actor].level),
+          ),
+        ),
       hurry ? 0 : BOT_DELAY,
     );
     return;
@@ -284,6 +312,7 @@ function pick(key) {
   if (!act) return;
   if (act.choose) return choose(act.choose);
   focus = act.focus;
+  sure = false;
   if (focus && view.decision.type === "main" && narrow.matches)
     if (view.players[seat].hand?.includes(Number(key.slice(5)))) tab("court");
   render();
@@ -421,7 +450,9 @@ function courtSheet(p) {
   );
 }
 const cardSheet = (id) =>
-  sheet(`<img class="big" src="${face(id)}" alt="${esc(CARDS[id].name)}">`);
+  sheet(
+    `<div class="reading"><img class="big" src="${face(id)}" alt="${esc(CARDS[id].name)}"><div>${explain(id)}</div></div>`,
+  );
 const logSheet = () =>
   sheet(
     `<h2>Log</h2><ol class="log">${view.log
@@ -435,7 +466,7 @@ const logSheet = () =>
 const CREDITS = `<p class="small">Pax Pamir: Second Edition is designed by Cole Wehrle and published by Wehrlegig Games. Its art, card text and board are used and adapted under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>, with files prepared by the <a href="https://www.rally-the-troops.com/pax-pamir/">Rally the Troops</a> module and the <a href="https://github.com/Matthieuhakim/custom-pax-pamir">Pax Pamir card maker</a>. The table's art stays under that license. Non-commercial fan project, not affiliated with or endorsed by the publisher.</p>`;
 const menuSheet = () =>
   sheet(
-    `<h2>Menu</h2><div class="acts">${button("market", "See the market as full cards")}${
+    `<h2>Menu</h2><div class="acts">${button("guide", "How to play")}${button("market", "See the market as full cards")}${
       room
         ? button("replay", "Replay the game") +
           button("timers", "Clock") +
@@ -458,7 +489,20 @@ function marketSheet() {
 
 // ---------------------------------------------------------------- Start screen
 
-const KINDS = { person: "Person", bot: "Computer", none: "Empty" };
+const chosenRules = () => {
+  const on = (key) => $(`[data-option="${key}"]`).checked;
+  return {
+    openHands: on("openHands"),
+    spyTrack: on("spyTrack") ? "online" : "rulebook",
+    claimTaxesEmptyCourts: on("claimTaxesEmptyCourts"),
+  };
+};
+const KINDS = {
+  person: "Person",
+  bot: "Computer",
+  easy: "Computer, easy",
+  none: "Empty",
+};
 const SEATS = [
   ["Player 1", "person"],
   ["Maya", "bot"],
@@ -494,14 +538,14 @@ function startScreen() {
         : ""
     }
     <h2>Play on this device</h2>
-    <div class="acts">${stored() ? button("resume", "Continue your game") : ""}${button("local", "Set up a game here")}</div>
+    <div class="acts">${stored() ? button("resume", "Continue your game") : ""}${button("local", "Set up a game here")}${button("guide", "How to play")}</div>
     ${CREDITS}`);
 }
 function deviceScreen() {
   const saved = stored();
   cover(`<h1>Pax Pamir</h1>
     ${saved ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>` : ""}
-    <form id="setup"><p>Two to five players share this device. The computer plays like a sensible beginner.</p>
+    <form id="setup"><p>Two to five players share this device.</p>
     ${SEATS.map(
       ([name, kind], i) =>
         `<div class="seat"><i class="chip" style="--c:var(--${COLORS[i]})"></i><input id="name${i}" aria-label="Name of player ${i + 1}" maxlength="14" value="${name}"><select id="kind${i}" aria-label="Who plays seat ${i + 1}">${Object.entries(
@@ -513,20 +557,31 @@ function deviceScreen() {
           )
           .join("")}</select></div>`,
     ).join("")}
-    <p id="oops" role="alert"></p><div class="acts"><button class="btn ${saved ? "" : "go"}">Start a new game</button>${online ? button("home", "Back") : ""}</div></form>${CREDITS}`);
+    <details><summary>House rules</summary>${rulesHTML(DEFAULT_OPTIONS)}</details>
+    <p id="oops" role="alert"></p><div class="acts"><button class="btn ${saved ? "" : "go"}">Start a new game</button>${button("guide", "How to play")}${online ? button("home", "Back") : ""}</div></form>${CREDITS}`);
 }
 function begin() {
   const list = SEATS.map(([fallback], i) => ({
     name: $(`#name${i}`).value.trim() || fallback,
     kind: $(`#kind${i}`).value,
   })).filter((x) => x.kind !== "none");
-  if (list.length < 2 || list.every((x) => x.kind === "bot")) {
+  if (list.length < 2 || !list.some((x) => x.kind === "person")) {
     $("#oops").textContent = "Pick at least two players, one of them a person.";
     return;
   }
+  const options = chosenRules();
   leave();
-  seats = list.map(({ name, kind }) => ({ name, bot: kind === "bot" }));
-  session = startSession(createGame(seats.map((x) => x.name)));
+  seats = list.map(({ name, kind }) => ({
+    name,
+    bot: kind !== "person",
+    level: kind === "easy" ? "easy" : "hard",
+  }));
+  session = startSession(
+    createGame(
+      seats.map((x) => x.name),
+      options,
+    ),
+  );
   seat = seats.findIndex((x) => !x.bot);
   seenLog = 0;
   open();
@@ -687,6 +742,7 @@ function arrive(next) {
   const before = snapshot();
   const oldLog = old.view.log.length;
   focus = null;
+  sure = false;
   render();
   fly(before);
   news(oldLog);
@@ -885,6 +941,11 @@ const DO = {
     startScreen();
   },
   local: deviceScreen,
+  guide: () => sheet(GUIDE, view ? {} : { then: () => {} }),
+  sure() {
+    sure = true;
+    render();
+  },
   table: (id) => sit(id, mySeats()[id].key),
   forget(id) {
     keepSeat(id, null);
@@ -978,15 +1039,8 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "scrub" && replay) seek(Number(event.target.value));
 });
 document.addEventListener("change", (event) => {
-  if (!event.target.dataset.option) return;
-  const on = (key) => $(`[data-option="${key}"]`).checked;
-  send("options", {
-    options: {
-      openHands: on("openHands"),
-      spyTrack: on("spyTrack") ? "online" : "rulebook",
-      claimTaxesEmptyCourts: on("claimTaxesEmptyCourts"),
-    },
-  });
+  if (event.target.dataset.option && room)
+    send("options", { options: chosenRules() });
 });
 document.addEventListener("click", (event) => {
   clearTimeout(hoverTimer);
@@ -1007,6 +1061,11 @@ document.addEventListener("click", (event) => {
   pick(el.dataset.key);
 });
 document.addEventListener("keydown", (event) => {
+  const spot = event.target.closest?.('#map [role="button"]');
+  if (spot && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    return pick(spot.dataset.key);
+  }
   if (event.key === "Escape" && !$("#sheet").open) {
     if (focus) return DO.cancel();
     if (!$("#chat").hidden) return DO.chat();
@@ -1044,8 +1103,8 @@ const hideZoom = () => $("#zoom").classList.remove("on");
 function showZoom(el) {
   const zoom = $("#zoom");
   const box = el.getBoundingClientRect();
+  zoom.innerHTML = `<img src="${face(el.dataset.zoom)}" alt=""><div>${explain(el.dataset.zoom)}</div>`;
   const [w, h] = [zoom.offsetWidth, zoom.offsetHeight];
-  zoom.style.backgroundImage = `url(${face(el.dataset.zoom)})`;
   const prompt = $("#prompt").getBoundingClientRect();
   const floor = (canHover.matches ? prompt.top : innerHeight) - h - 8;
   const clamp = (x, max) => Math.max(8, Math.min(max, x));
