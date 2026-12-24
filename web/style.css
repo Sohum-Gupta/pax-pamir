@@ -1278,7 +1278,10 @@ td:last-child {
 }
 @container (max-width: 236px) {
   .name {
-    font-size: 12.5px;
+    font: 800 14.5px/1.1 var(--sans);
+  }
+  .info {
+    padding-inline: 5px;
   }
   .where {
     font-size: 14px;
@@ -1293,7 +1296,7 @@ td:last-child {
 }
 @media (max-width: 1380px) {
   .stall {
-    grid-template-columns: 74px minmax(0, 1fr);
+    grid-template-columns: clamp(52px, 5.4vw, 74px) minmax(0, 1fr);
   }
   #dial dl {
     gap: 0 9px;

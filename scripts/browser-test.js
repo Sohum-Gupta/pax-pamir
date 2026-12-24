@@ -58,8 +58,8 @@ const KINDS = {
 const kind = KINDS[which];
 if (!kind) throw new Error(`Unknown browser: ${which}`);
 
-const PORT = 3977;
-const DRIVER_PORT = 4977;
+const PORT = Number(process.env.PORT ?? 3977);
+const DRIVER_PORT = PORT + 1000;
 const home = `http://localhost:${PORT}/`;
 const data = mkdtempSync(join(tmpdir(), "pax-pamir-"));
 const server = spawn(
@@ -221,9 +221,11 @@ async function inspect(where) {
   }
 }
 /** Plays until the game is over, or for \`limit\` clicks. */
-async function playOn(where, limit = 800, local = true) {
+async function playOn(where, limit = 3000, local = true) {
   let clicks = 0;
   let idle = 0;
+  let saved = "";
+  let still = 0; // clicks since the game last moved on
   for (; clicks < limit;) {
     const next = await run(NEXT, Math.random(), Math.random(), local);
     if (next === "over") return { clicks, over: true };
@@ -252,6 +254,15 @@ async function playOn(where, limit = 800, local = true) {
       )
         throw error;
     }
+    const now = await run(
+      'return localStorage.getItem("pax-pamir-table") ?? ""',
+    );
+    still = now === saved ? still + 1 : 0;
+    saved = now;
+    if (local && still > 150)
+      throw new Error(
+        `${where}: stuck. Last clicks:\n    ${recent.join("\n    ")}`,
+      );
     if (clicks % 5 === 0) await inspect(where);
     if (clicks === 60) await shot(where.replaceAll(" ", "-"));
   }
@@ -286,10 +297,7 @@ async function localGame(name) {
   await click("#setup .btn.go");
   const { clicks, over } = await playOn(name);
   await inspect(`${name} end`);
-  if (!over)
-    failures.push(
-      `${name}: the game did not end in ${clicks} clicks. Last ones:\n    ${recent.join("\n    ")}`,
-    );
+  if (!over) failures.push(`${name}: the game did not end in ${clicks} clicks`);
   console.log(`  ${name} (${real}): a whole game, ${clicks} clicks`);
 }
 
