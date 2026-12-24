@@ -1,0 +1,183 @@
+// Everything around the map, as HTML strings built from one seat's view.
+import { CARDS, COALITIONS, COLUMNS, title } from "../game/data.js";
+import { CROPS } from "./crops.js";
+
+export const COLORS = ["red", "blue", "tan", "black", "gray"];
+export const EMBLEM = { afghan: "eagle", british: "lion", russian: "bear" };
+export const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const esc = (text) =>
+  String(text).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
+        c
+      ],
+  );
+export const face = (id) => `art/cards/${id}.webp`;
+const rupee = '<img src="art/pieces/rupee.svg" alt="rupees">';
+const icon = (name, alt) => `<img src="art/icons/${name}.webp" alt="${alt}">`;
+const impact = (i) =>
+  icon(i.replace("favored-", "fav_"), i.replace("-", " suit: "));
+export const actionIcon = (action, card) =>
+  icon(`act_${action}_${CARDS[card].suit}`, action);
+/** The painting on a card, cropped out of the card itself. */
+const painting = (id) =>
+  CARDS[id].event
+    ? `<span class="scene wide"><img src="${face(id)}" alt=""></span>`
+    : `<span class="scene" style="--y:${CROPS[id - 1]}%"><img src="${face(id)}" alt=""></span>`;
+
+function spies(view, id) {
+  const here = Object.entries(view.pieces)
+    .filter(([, place]) => place === `card:${id}`)
+    .map(([piece]) => Number(piece[1]))
+    .sort();
+  return here.length
+    ? `<span class="spies">${here.map((p) => `<img src="art/pieces/cylinder_${COLORS[p]}.svg" alt="${esc(view.players[p].name)}'s spy">`).join("")}</span>`
+    : "";
+}
+const flag = (key, ui) =>
+  `${ui.targets.has(key) && !ui.quiet ? " can" : ""}${ui.focus === key ? " sel" : ""}`;
+
+export function rivalsHTML(view, ui) {
+  const n = view.players.length;
+  const seats = Array.from(
+    { length: n - 1 },
+    (_, i) => (view.seat + 1 + i) % n,
+  );
+  return seats
+    .map((p) => {
+      const pl = view.players[p];
+      const key = `player:${p}`;
+      return `<section class="rival${flag(key, ui)}${view.turn.p === p ? " turn" : ""}" data-key="${key}" data-player="${p}" style="--c:var(--${COLORS[p]})">
+        <button class="who" data-do="court:${p}" aria-label="See ${esc(pl.name)}'s court">
+          ${pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b></button>
+        <span class="nums"><span title="Victory points"><b>${pl.vp}</b> VP</span><span title="Influence">${pl.influence} infl.</span><span title="Rupees">${rupee}${pl.rupees}</span><span title="Cards in hand"><img class="back" src="art/back.webp" alt="cards in hand">${pl.handCount}</span></span>
+        <span class="minis">${
+          pl.court
+            .map(({ card }) => {
+              const c = CARDS[card];
+              return `<button class="mini${flag(`card:${card}`, ui)}" data-key="card:${card}" data-zoom="${card}" style="--s:var(--${c.suit})" aria-label="${esc(c.name)}"><span class="bar"><img src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${c.rank}</span>${painting(card)}${spies(view, card)}</button>`;
+            })
+            .join("") || '<i class="none">No court cards yet</i>'
+        }</span>
+      </section>`;
+    })
+    .join("");
+}
+
+const EVENT_NAME = (e) =>
+  [CARDS[e.card].ifDiscarded, CARDS[e.card].ifPurchased].find(
+    (x) => x.key === e.key,
+  ).title;
+export function dominanceHTML(view) {
+  const n = Object.fromEntries(
+    COALITIONS.map((c) => [
+      c,
+      Object.entries(view.pieces).filter(
+        ([id, place]) => id.startsWith(c) && place !== "supply",
+      ).length,
+    ]),
+  );
+  const order = [...COALITIONS].sort((a, b) => n[b] - n[a]);
+  const lead = n[order[0]] - n[order[1]];
+  const need = view.lasting.some((e) => e.key === "conflict-fatigue") ? 2 : 4;
+  const near = view.market
+    .flatMap((row) =>
+      row.map((slot, col) => (CARDS[slot.card]?.check ? col : 9)),
+    )
+    .reduce((a, b) => Math.min(a, b), 9);
+  const head = view.dominant
+    ? `${title(view.dominant)} dominant`
+    : lead
+      ? `${title(order[0])} lead by ${lead}`
+      : "No coalition leads";
+  return `<div class="coals">${COALITIONS.map(
+    (c) =>
+      `<div class="coal" style="--k:var(--${c})" title="${title(c)}: ${n[c]} of 12 blocks in play"><img src="art/pieces/${EMBLEM[c]}.svg" alt="${title(c)}"><span class="track">${Array.from({ length: 12 }, (_, i) => `<i class="${i < n[c] ? "on" : ""}"></i>`).join("")}</span><b>${n[c]}</b></div>`,
+  ).join("")}</div>
+  <p><b>${head}</b>${view.dominant ? "Its followers would score now." : `Dominance takes a lead of ${need}.`} ${
+    near < 9
+      ? `<strong>Check ${near ? `${near} from the edge` : "at the edge"}.</strong>`
+      : `${plural(view.checksLeft, "check")} left, ${plural(view.deckCount, "card")} to draw.`
+  }${view.lasting.length ? ` In play: ${view.lasting.map((e) => `<button class="link" data-zoom="${e.card}" data-do="card:${e.card}">${esc(EVENT_NAME(e))}${e.p === null ? "" : ` (${esc(view.players[e.p].name)})`}</button>`).join(", ")}.` : ""}</p>`;
+}
+
+/** Rupees a purchase would put on each cheaper card, by column. */
+const step = (view) => (view.favored === "military" ? 2 : 1);
+export function marketHTML(view, ui, full = false) {
+  const picked = ui.focus?.startsWith("card:") ? Number(ui.focus.slice(5)) : 0;
+  const buying = ui.buttons.find((c) => c.id === `buy:${picked}`);
+  let html = "";
+  for (let col = 0; col < COLUMNS; col++) {
+    html += `<span class="price" title="Price: ${col * step(view)}">${col * step(view)}</span>`;
+    for (const row of view.market) {
+      const slot = row[col];
+      const at = row.findIndex((x) => x.card === picked);
+      const ghost = buying?.cost && col < at ? buying.cost / at : 0;
+      const coins =
+        slot.rupees || ghost
+          ? `<span class="coins${ghost ? " ghost" : ""}">${ghost ? `+${ghost}` : slot.rupees}${rupee}</span>`
+          : "";
+      if (!slot.card) {
+        html += `<span class="empty">${coins}</span>`;
+        continue;
+      }
+      const c = CARDS[slot.card];
+      const key = `card:${slot.card}`;
+      const attrs = `data-key="${key}" data-zoom="${slot.card}" aria-label="${esc(c.name)}"`;
+      const state = `${flag(key, ui)}${ui.main && view.turn.actions && !ui.targets.has(key) ? " off" : ""}`;
+      if (full) {
+        html += `<button class="card${state}" ${attrs}><img class="face" src="${face(slot.card)}" alt="${esc(c.name)}">${coins}</button>`;
+      } else if (c.event) {
+        html += `<button class="stall event${c.check ? " check" : ""}${state}" ${attrs}>${painting(slot.card)}${coins}<span class="info"><b class="name">${esc(c.ifPurchased.title)}</b><span class="where">${c.check ? "Scores the game" : "Event"}</span></span></button>`;
+      } else {
+        html += `<button class="stall${state}" style="--s:var(--${c.suit})" ${attrs}>${painting(slot.card)}<img class="badge" src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${coins}<span class="info"><b class="name">${esc(c.name)}</b><span class="where">${icon(`region_${c.region}`, "")}${title(c.region)} <span class="stars">${"★".repeat(c.rank)}</span></span><span class="icons">${c.impactIcons.map(impact).join("")}${c.actions.length ? '<i class="sep"></i>' : ""}${c.actions.map((a) => actionIcon(a, slot.card)).join("")}</span></span>${c.patriot ? `<img class="flag" style="--k:var(--${c.patriot})" src="art/pieces/${EMBLEM[c.patriot]}.svg" alt="${title(c.patriot)} patriot">` : ""}</button>`;
+      }
+    }
+  }
+  return html;
+}
+
+const GIFT_SPOT = { 2: [5.5, 38], 4: [16.5, 60], 6: [31, 73] };
+export function dialHTML(view) {
+  const pl = view.players[view.seat];
+  const color = COLORS[view.seat];
+  const gifts = [2, 4, 6].filter((g) => !pl.openGifts.includes(g));
+  const facts = [
+    [pl.vp, "points"],
+    [pl.influence, "influence"],
+    [`${pl.court.length}/${pl.courtLimit}`, "court"],
+    [`${pl.handCount}/${pl.handLimit}`, "hand"],
+    [pl.taxShelter, "tax shelter"],
+    [pl.prizes.length, "prizes"],
+  ];
+  return `<div class="disc">${pl.loyalty ? `<img class="ring" src="art/pieces/dial_${pl.loyalty}.webp" alt="Loyal to the ${title(pl.loyalty)} coalition">` : ""}<img src="art/pieces/dial_${color}.webp" alt="">
+    <span class="cash" title="Your rupees">${rupee}${pl.rupees}</span>${gifts.map((g) => `<img class="gift" src="art/pieces/cylinder_${color}.svg" alt="${g}-rupee gift" style="left:${GIFT_SPOT[g][0]}%;top:${GIFT_SPOT[g][1]}%">`).join("")}</div>
+    <dl>${facts.map(([v, k]) => `<div><dd>${v}</dd><dt>${k}</dt></div>`).join("")}</dl>`;
+}
+
+export function cardHTML(view, id, ui, extra = "") {
+  return `<button class="card${flag(`card:${id}`, ui)}" data-key="card:${id}" data-zoom="${id}"><img class="face" src="${face(id)}" alt="${esc(CARDS[id].name)}">${spies(view, id)}${extra}</button>`;
+}
+export function courtHTML(view, ui) {
+  const pl = view.players[view.seat];
+  const end = (side) => {
+    const on = ui.targets.has(`side:${side}`);
+    return `<button class="end${on ? " can" : ""}" data-key="side:${side}" ${on ? "" : "disabled"}>${on ? "Play here" : `${title(side)} end`}</button>`;
+  };
+  const mine = view.turn.p === view.seat;
+  return `${end("left")}<div class="cards">${pl.court
+    .map(({ card, favored, hostage }) =>
+      cardHTML(
+        view,
+        card,
+        ui,
+        `${mine && view.turn.used.includes(card) ? '<span class="used">Used</span>' : favored && CARDS[card].actions.length ? '<span class="free" title="Favored: using this card is free">Free</span>' : ""}${hostage ? `<span class="hostage" title="Held hostage">Bribe ${hostage.amount}</span>` : ""}`,
+      ),
+    )
+    .join("")}</div>${end("right")}`;
+}
+export const handHTML = (view, ui) =>
+  (view.players[view.seat].hand ?? [])
+    .map((id) => cardHTML(view, id, ui))
+    .join("");
