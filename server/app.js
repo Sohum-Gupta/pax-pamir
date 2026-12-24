@@ -18,6 +18,7 @@ const TYPES = {
   ".json": "application/json",
   ".svg": "image/svg+xml",
   ".webp": "image/webp",
+  ".png": "image/png",
   ".woff2": "font/woff2",
   ".mp3": "audio/mpeg",
 };

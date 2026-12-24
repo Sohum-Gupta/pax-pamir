@@ -255,3 +255,46 @@ export const handHTML = (view, ui) => {
     '<span class="slot" aria-hidden="true"><i>Your hand</i></span>'
   );
 };
+
+/** Who stands in a region, and how many more tribes would let this seat rule it. */
+export function standing(view, region) {
+  const here = Object.entries(view.pieces).filter(([, at]) => at === region);
+  const count = (who) =>
+    here.filter(([id]) => id.slice(0, id.lastIndexOf("-")) === who).length;
+  const armies = Object.fromEntries(COALITIONS.map((c) => [c, count(c)]));
+  const forces = view.players.map((pl, p) => ({
+    ...pl,
+    p,
+    tribes: count(`p${p}`),
+    sum: count(`p${p}`) + (armies[pl.loyalty] ?? 0),
+  }));
+  const most = Math.max(
+    ...forces.filter((x) => x.p !== view.seat && x.tribes).map((x) => x.sum),
+    ...Object.values(armies),
+  );
+  const need = Math.max(1, most + 1 - forces[view.seat].sum);
+  return { armies, forces, need: view.rulers[region] === view.seat ? 0 : need };
+}
+export function regionHTML(view, region) {
+  const { armies, forces, need } = standing(view, region);
+  const ruler = view.rulers[region];
+  const lines = forces
+    .filter((x) => x.tribes)
+    .sort((a, b) => b.sum - a.sum)
+    .map(
+      (x) =>
+        `<li><img src="art/pieces/cylinder_${COLORS[x.p]}.svg" alt="">${x.p === view.seat ? "You" : esc(x.name)}: ${plural(x.tribes, "tribe")}${armies[x.loyalty] ? ` and ${armies[x.loyalty]} ${title(x.loyalty)} ${armies[x.loyalty] === 1 ? "army" : "armies"}` : ""}</li>`,
+    )
+    .concat(
+      COALITIONS.filter(
+        (c) => armies[c] && !forces.some((x) => x.tribes && x.loyalty === c),
+      ).map(
+        (c) =>
+          `<li><img src="art/pieces/army_${c}.svg" alt="">${armies[c]} ${title(c)} ${armies[c] === 1 ? "army" : "armies"}</li>`,
+      ),
+    );
+  const how = need
+    ? `${need} more ${need === 1 ? "tribe" : "tribes"} of yours would make you the ruler.`
+    : "Here you can build, and rivals pay you to play cards from here.";
+  return `<h3>${title(region)}</h3><p>${ruler === null ? "Nobody rules here." : `Ruled by <b>${esc(ruler === view.seat ? "you" : view.players[ruler].name)}</b>.`}</p>${lines.length ? `<ul>${lines.join("")}</ul>` : ""}<p>${how}</p>`;
+}
