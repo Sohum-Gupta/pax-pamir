@@ -792,27 +792,37 @@ function startScreen() {
   if (!online) return deviceScreen();
   const name = remembered();
   const tables = Object.entries(mySeats()).sort(([, a], [, b]) => b.at - a.at);
+  // Whoever has a game going comes back for that game.
+  const going = [
+    stored()
+      ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>`
+      : "",
+    ...tables
+      .slice(0, 6)
+      .map(
+        ([id, x]) =>
+          `<div class="seat"><b>${esc(x.title ?? "Waiting to start")}</b><span class="note">${new Date(x.at).toLocaleDateString()}</span>${button(`table:${id}`, "Open")}${button(`forget:${id}`, "Forget")}</div>`,
+      ),
+  ].join("");
   cover(`${TITLE}
+    ${going ? `<h2>${tables.length ? "Your tables" : "Welcome back"}</h2>${going}` : ""}
     ${learnHTML()}
     <h2>Play online</h2>
     <form id="host"><p>Open a table, send your friends the link, and play from your own devices. The computer can fill empty seats.</p>
     <div class="seat"><input id="myname" aria-label="Your name" placeholder="Your name" maxlength="14" required autocomplete="nickname" value="${esc(name)}"><button class="btn go">Open a table</button></div>
     <p id="oops" role="alert"></p></form>
-    ${
-      tables.length
-        ? `<h2>Your tables</h2>${tables
-            .slice(0, 6)
-            .map(
-              ([id, x]) =>
-                `<div class="seat"><b>${esc(x.title ?? "Waiting to start")}</b><span class="note">${new Date(x.at).toLocaleDateString()}</span>${button(`table:${id}`, "Open")}${button(`forget:${id}`, "Forget")}</div>`,
-            )
-            .join("")}`
-        : ""
-    }
     <h2>Play on this device</h2>
-    <div class="acts">${stored() ? button("resume", "Continue your game") : ""}${button("local", "Set up a game here")}${button("guide", "How to play")}</div>
+    <div class="acts">${button("local", "Set up a game here")}${button("guide", "How to play")}</div>
     ${CREDITS}`);
 }
+/** Fetches the pieces ahead, so that the first map does not fill in piece by piece. */
+addEventListener("load", () => {
+  for (const kind of ["afghan", "british", "russian"])
+    for (const piece of ["army", "road"])
+      new Image().src = `art/pieces/${piece}_${kind}.svg`;
+  for (const color of COLORS)
+    new Image().src = `art/pieces/cylinder_${color}.svg`;
+});
 /** The way into the lesson, on the start screens. */
 function learnHTML() {
   const kept = lessonKept();
