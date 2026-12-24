@@ -29,7 +29,8 @@ Invitation links work from anywhere while that window stays open. The address
 comes from a [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/),
 which promises no uptime and changes every time, so players of an unfinished
 game get back in with a new link from the host: Menu, Players, New link.
-Tables are kept in `~/Library/Application Support/Pax Pamir`.
+Tables are kept in `~/Library/Application Support/Pax Pamir`. A copy
+made with `git clone` updates itself at every start.
 
 On other systems, install Node.js and `cloudflared` and run
 `node scripts/play.js`. With `--home` it stays on your own Wi-Fi.
