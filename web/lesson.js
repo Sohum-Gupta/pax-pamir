@@ -2,7 +2,7 @@
 // list of chapters, and lighting up what a step talks about. The chapters and
 // their rules live in ../game/lesson.js.
 import { CHAPTERS } from "../game/lesson.js";
-import { COLORS, esc } from "./panels.js";
+import { COLORS, esc, tool } from "./panels.js";
 
 const btn = (what, label, cls = "") =>
   `<button type="button" class="btn ${cls}" data-do="${what}">${label}</button>`;
@@ -30,9 +30,9 @@ const names = (list) =>
 /**
  * The prompt bar during a lesson. `shown` comes from lessonView, `choices` is
  * the HTML of the buttons for whatever is picked up, and `room` is the online
- * table when a group learns together, with `chat` for its chat button.
+ * table when a group learns together, with its `unread` messages.
  */
-export function lessonHTML(shown, lesson, choices, room, chat) {
+export function lessonHTML(shown, lesson, choices, room, unread) {
   const { step, act, failed, at, steps } = shown;
   const chapter = CHAPTERS[lesson.chapter];
   const { hands, ready = [] } = room?.lesson ?? {};
@@ -61,13 +61,14 @@ export function lessonHTML(shown, lesson, choices, room, chat) {
       ? btn("lesson:next", room ? "Got it" : "Next", "go")
       : "",
     said && room.host ? btn("lesson:force", "Go on") : "",
-    (lesson.chapter || at) && (!room || room.host) && !step.goal
-      ? btn("lesson:back", "Back")
-      : "",
-    room ? btn("chat", chat) : "",
-    btn("menu", "Menu"),
   ].join("");
-  return `<div class="say"><p class="where-we-are"><b>${lesson.chapter + 1}. ${esc(chapter.title)}</b><span class="steps" role="img" aria-label="Step ${at + 1} of ${steps}">${Array.from({ length: steps }, (_, i) => `<i class="${i <= at ? "on" : ""}"></i>`).join("")}</span></p><p>${text}</p>${extra}</div><div class="choices">${buttons}</div>`;
+  const nav =
+    ((lesson.chapter || at) && (!room || room.host) && !step.goal
+      ? tool("back", 0, false, "lesson:back")
+      : "") +
+    (room ? tool("chat", unread) : "") +
+    tool("menu");
+  return `<div class="say"><p class="where-we-are"><b>${lesson.chapter + 1}. ${esc(chapter.title)}</b><span class="steps" role="img" aria-label="Step ${at + 1} of ${steps}">${Array.from({ length: steps }, (_, i) => `<i class="${i <= at ? "on" : ""}"></i>`).join("")}</span></p><p>${text}</p>${extra}</div><div class="choices">${buttons}<span class="nav">${nav}</span></div>`;
 }
 const chipOf = (p) => `<i class="chip" style="--c:var(--${COLORS[p]})"></i>`;
 
