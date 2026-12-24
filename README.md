@@ -12,6 +12,8 @@ npm start                 # the table, at http://localhost:3000
 npm test                  # every card, every ruling, random games, the server
 npm run test:browser -- chrome   # whole games in a real browser, or firefox, safari
 npm run simulate -- 100   # 100 random games for each player count
+npm run duel -- hard medium 60 3 # how often one computer player beats others
+npm run train             # let the hard computer player practise again
 ```
 
 It needs Node 22.13 or newer, a current browser, and has no dependencies.
@@ -82,19 +84,39 @@ There are no accounts. A seat is a secret key kept in the player's browser, and
 stores only a hash of each key, and sends each seat only what it may see. The
 saved file does hold every hand and the deck, so keep it private.
 
-| File              | What it does                                                 |
-| ----------------- | ------------------------------------------------------------ |
-| `server/app.js`   | The web server for a computer                                |
-| `server/rooms.js` | Seats, moves, computer seats and what the host may do        |
-| `server/api.js`   | The JSON API, shared by every kind of host                   |
-| `cloud/worker.js` | The game on Cloudflare                                       |
-| `server/clock.js` | Turn limits, time banks and running out of time              |
-| `server/store.js` | Saved tables, chat and replays, in SQLite                    |
-| `scripts/play.js` | Hosts from this computer, with a public address              |
-| `web/net.js`      | The browser's live connection, and the seats it holds        |
-| `web/door.js`     | Joining by link, and getting back into a lost seat           |
-| `web/online.js`   | Lobby, clock, chat, replay and players screens               |
-| `game/policy.js`  | The computer player: plans its turn, using public facts only |
+| File              | What it does                                          |
+| ----------------- | ----------------------------------------------------- |
+| `server/app.js`   | The web server for a computer                         |
+| `server/rooms.js` | Seats, moves, computer seats and what the host may do |
+| `server/api.js`   | The JSON API, shared by every kind of host            |
+| `cloud/worker.js` | The game on Cloudflare                                |
+| `server/clock.js` | Turn limits, time banks and running out of time       |
+| `server/store.js` | Saved tables, chat and replays, in SQLite             |
+| `scripts/play.js` | Hosts from this computer, with a public address       |
+| `web/net.js`      | The browser's live connection, and the seats it holds |
+| `web/door.js`     | Joining by link, and getting back into a lost seat    |
+| `web/online.js`   | Lobby, clock, chat, replay and players screens        |
+
+## The computer players
+
+There are three levels, and online tables use the hard one. All of them know only
+what their seat may know. The hard one remembers which cards everybody bought,
+as any attentive player can, since cards are bought face up.
+
+| Level  | How it plays                                                                        |
+| ------ | ----------------------------------------------------------------------------------- |
+| Easy   | Takes the best-looking action, one at a time                                        |
+| Medium | Plans its whole turn, but not what the others do next                               |
+| Hard   | Tries its best turns against likely answers of its rivals, and bargains over bribes |
+
+| File               | What it does                                                  |
+| ------------------ | ------------------------------------------------------------- |
+| `game/policy.js`   | The way in, `pickMove(game)`, and the easy and medium players |
+| `game/planner.js`  | The hard player: whole turns, rivals' answers and bribes      |
+| `game/value.js`    | How good a position is, with weights learned from practice    |
+| `game/guess.js`    | What a seat can work out about hidden cards                   |
+| `scripts/train.js` | Practice games, and fitting those weights to their results    |
+| `scripts/duel.js`  | Measures one level against another, and how long it thinks    |
 
 ## The Mac app
 

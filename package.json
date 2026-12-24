@@ -13,6 +13,8 @@
     "test": "node --disable-warning=ExperimentalWarning --test tests/*.test.js",
     "test:browser": "node scripts/browser-test.js",
     "test:cloud": "node scripts/cloud-test.js",
-    "simulate": "node scripts/simulate.js"
+    "simulate": "node scripts/simulate.js",
+    "duel": "node scripts/duel.js",
+    "train": "node scripts/train.js"
   }
 }

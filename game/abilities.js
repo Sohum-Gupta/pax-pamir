@@ -72,7 +72,8 @@ export const hooks = (s, p, hook) =>
   s.players[p].court
     .filter((id) => ABILITIES[id]?.[hook] !== undefined)
     .map((id) => ({ card: id, value: ABILITIES[id][hook] }));
-export const has = (s, p, hook) => hooks(s, p, hook).length > 0;
+export const has = (s, p, hook) =>
+  s.players[p].court.some((id) => ABILITIES[id]?.[hook] !== undefined);
 
 // Fails at load time if the catalogue and this file ever disagree.
 for (const card of Object.values(CARDS))
