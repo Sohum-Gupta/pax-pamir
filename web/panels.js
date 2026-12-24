@@ -29,10 +29,10 @@ const painting = (id) =>
 function spies(view, id) {
   const here = Object.entries(view.pieces)
     .filter(([, place]) => place === `card:${id}`)
-    .map(([piece]) => Number(piece[1]))
+    .map(([piece]) => piece)
     .sort();
   return here.length
-    ? `<span class="spies">${here.map((p) => `<img src="art/pieces/cylinder_${COLORS[p]}.svg" alt="${esc(view.players[p].name)}'s spy">`).join("")}</span>`
+    ? `<span class="spies">${here.map((id) => `<img data-spy="${id}" src="art/pieces/cylinder_${COLORS[id[1]]}.svg" alt="${esc(view.players[id[1]].name)}'s spy">`).join("")}</span>`
     : "";
 }
 const flag = (key, ui) =>
@@ -187,7 +187,7 @@ export function marketHTML(view, ui, full = false) {
       } else if (c.event) {
         html += `<button class="stall event${c.check ? " check" : ""}${state}" ${attrs}>${painting(slot.card)}${coins}<span class="info"><b class="name${c.ifPurchased.title.length > 20 ? " long" : ""}">${esc(c.ifPurchased.title)}</b><span class="where">${c.check ? "Scores the game" : "Event"}</span></span></button>`;
       } else {
-        html += `<button class="stall${state}" style="--s:var(--${c.suit})" ${attrs}>${painting(slot.card)}<img class="badge" src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${coins}<span class="info"><b class="name${c.name.length + 1.5 * c.rank > 20 ? " long" : ""}" title="${esc(c.name)}">${esc(c.name)}</b><span class="stars" title="Rank ${c.rank}">${"★".repeat(c.rank)}</span><span class="where">${icon(`region_${c.region}`, "")}<i>${title(c.region)}</i></span><span class="icons">${c.impactIcons.map(impact).join("")}${c.actions.length ? '<i class="sep"></i>' : ""}${c.actions.map((a) => actionIcon(a, slot.card)).join("")}</span></span>${c.patriot ? `<img class="flag" style="--k:var(--${c.patriot})" src="art/pieces/${EMBLEM[c.patriot]}.svg" alt="${title(c.patriot)} patriot">` : ""}</button>`;
+        html += `<button class="stall${state}" style="--s:var(--${c.suit})" ${attrs}>${painting(slot.card)}<img class="badge" src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${coins}<span class="info"><b class="name${c.name.length + 1.5 * c.rank > 20 ? " long" : ""}" title="${esc(c.name)}">${esc(c.name)}</b><span class="stars" title="Rank ${c.rank}"><span>${"★".repeat(c.rank)}</span><b>${c.rank}★</b></span><span class="where">${icon(`region_${c.region}`, "")}<i>${title(c.region)}</i></span><span class="icons">${c.impactIcons.map(impact).join("")}${c.actions.length ? '<i class="sep"></i>' : ""}${c.actions.map((a) => actionIcon(a, slot.card)).join("")}</span></span>${c.patriot ? `<img class="flag" style="--k:var(--${c.patriot})" src="art/pieces/${EMBLEM[c.patriot]}.svg" alt="${title(c.patriot)} patriot">` : ""}</button>`;
       }
     }
   }

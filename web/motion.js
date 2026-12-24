@@ -27,7 +27,12 @@ export function snapshot(rushed = false) {
       el.textContent,
     ]),
   );
-  return { cards, numbers };
+  const spies = new Map(
+    [...document.querySelectorAll("#app [data-spy]")]
+      .filter((el) => el.offsetParent)
+      .map((el) => [el.dataset.spy, { el, box: el.getBoundingClientRect() }]),
+  );
+  return { cards, numbers, spies };
 }
 
 /** Plays what happened between two views, after the new one has been drawn. */
@@ -35,7 +40,12 @@ export function animate(before, old, now) {
   if (!before) return;
   const lines = now.log.slice(old.log.length);
   moveCards(before.cards, now, lines);
-  if (now.log.length >= old.log.length) moveCoins(old, now, lines);
+  if (now.log.length >= old.log.length) {
+    moveCoins(old, now, lines);
+    loseCards(before.cards, old, now);
+    takePrizes(old, now);
+  }
+  moveSpies(before.spies, old, now);
   for (const el of document.querySelectorAll("#app [data-n]")) {
     const was = before.numbers.get(el.dataset.n);
     if (was !== undefined && was !== el.textContent && shown(el))
@@ -104,7 +114,7 @@ function slide(el, from) {
   );
 }
 /** A card that changed hands: it rises off the table on its way. */
-function launch(id, from, el) {
+function launch(id, from, el, duration = 620) {
   const to = el.getBoundingClientRect();
   const high = Math.max(from.height, to.height, 170);
   const img = new Image();
@@ -117,7 +127,7 @@ function launch(id, from, el) {
   const at = (x, y, scale, turn = 0) =>
     `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale}) rotate(${turn}deg)`;
   const lean = Math.max(-9, Math.min(9, (bx - ax) / 60));
-  const stays = el.classList.contains("rival");
+  const stays = !el.dataset.zoom; // it goes to a person, not to a place
   el.style.opacity = stays ? "" : 0;
   const move = img.animate(
     [
@@ -127,11 +137,121 @@ function launch(id, from, el) {
         offset: 0.5,
       },
       {
-        transform: at(bx, by, Math.min(1, to.height / high)),
+        transform: at(bx, by, stays ? 0.4 : Math.min(1, to.height / high)),
         opacity: stays ? 0 : 1,
       },
     ],
-    { duration: 620, easing: "cubic-bezier(.45,.05,.25,1)" },
+    { duration, easing: "cubic-bezier(.45,.05,.25,1)" },
+  );
+  move.onfinish = move.oncancel = () => {
+    img.remove();
+    el.style.opacity = "";
+  };
+}
+
+/** Cards that were thrown away tip over and fade where they lay. */
+function loseCards(cards, old, now) {
+  const lost = now.discard.filter((id) => !old.discard.includes(id));
+  lost.slice(0, 8).forEach((id, i) => {
+    const was = cards.get(`card:${id}`);
+    if (!was || was.zone === "market") return;
+    fall(face(id), was.box, "flying", 950, i * 70);
+  });
+}
+/** Lifts a picture off the table, tips it over and lets it fade. */
+function fall(src, box, className, duration, delay = 0) {
+  const img = new Image();
+  img.src = src;
+  img.className = className;
+  // A small tile grows into its whole card, so that everybody sees which.
+  const high = className === "flying" ? Math.max(box.height, 190) : box.height;
+  img.style.height = `${high}px`;
+  document.body.append(img);
+  const y = box.top + box.height / 2;
+  // Whatever lies at the edge of the window stays inside it.
+  const half = high * 0.36 + 12;
+  const x = Math.min(
+    innerWidth - half,
+    Math.max(half, box.left + box.width / 2),
+  );
+  const up = Math.max(y - 16, high * 0.55 + 6);
+  const at = (y, scale, turn) =>
+    `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale}) rotate(${turn}deg)`;
+  const move = img.animate(
+    [
+      { transform: at(y, box.height / high, 0), opacity: 1 },
+      { transform: at(up, 1.08, -3), opacity: 1, offset: 0.3 },
+      {
+        transform: at(up + 6, 1.04, 4),
+        opacity: 1,
+        filter: "none",
+        offset: 0.55,
+      },
+      {
+        transform: at(up + 70, 0.86, 16),
+        opacity: 0,
+        filter: "grayscale(1) brightness(0.6)",
+      },
+    ],
+    { duration, delay, easing: "ease-in-out", fill: "backwards" },
+  );
+  move.onfinish = move.oncancel = () => img.remove();
+}
+/** A prize goes from the middle of the table to whoever took it. */
+function takePrizes(old, now) {
+  const map = $("#map").getBoundingClientRect();
+  if (!map.width) return;
+  now.players.forEach((pl, p) => {
+    const card = pl.prizes.find((id) => !old.players[p].prizes.includes(id));
+    const home =
+      p === now.seat
+        ? (shown($("#dial .strip li:last-child")) ??
+          shown($('#dial [data-n="me:prizes"]')))
+        : (shown($(`.rival[data-player="${p}"]`)) ??
+          shown($('[data-do="tab:rivals"]')));
+    if (card !== undefined && home) launch(card, map, home, 950);
+  });
+}
+/** Spies drop onto a card, cross from card to card, or fall. */
+function moveSpies(before, old, now) {
+  for (const el of document.querySelectorAll("#app [data-spy]")) {
+    const id = el.dataset.spy;
+    if (!el.offsetParent || old.pieces[id] === now.pieces[id]) continue;
+    const to = el.getBoundingClientRect();
+    const from = before.get(id)?.box;
+    if (from) cross(el, from, to, 40);
+    else if (old.pieces[id] === "supply")
+      cross(el, { ...to.toJSON(), top: to.top - 70 }, to, 0);
+  }
+  for (const [id, { el, box }] of before)
+    if (now.pieces[id] === "supply") fall(el.src, box, "flying loose", 800);
+}
+function cross(el, from, to, arc) {
+  const img = new Image();
+  img.src = el.src;
+  img.className = "flying loose";
+  img.style.width = `${to.width}px`;
+  document.body.append(img);
+  el.style.opacity = 0;
+  const x = (b) => b.left + b.width / 2;
+  const y = (b) => b.top + b.height / 2;
+  const at = (x, y, scale) =>
+    `translate(${x}px, ${y}px) translate(-50%, -50%) scale(${scale})`;
+  const move = img.animate(
+    [
+      { transform: at(x(from), y(from), arc ? 1 : 1.9), opacity: arc ? 1 : 0 },
+      {
+        transform: at(
+          (x(from) + x(to)) / 2,
+          Math.max(12, (y(from) + y(to)) / 2 - arc),
+          1.7,
+        ),
+        opacity: 1,
+        offset: 0.5,
+      },
+      { transform: at(x(to), y(to), 1), opacity: 1 },
+    ],
+    { duration: arc ? 620 : 420, easing: "cubic-bezier(.45,.05,.4,1)" },
   );
   move.onfinish = move.oncancel = () => {
     img.remove();

@@ -153,7 +153,10 @@ function look() {
 /** What the last move did, in the log's words. */
 function lately() {
   const worth = (l) => !l.drawn && !/ ends the turn\.$|'s turn\.$/.test(l.text);
-  const told = view.log.slice(since).filter(worth).slice(0, 3);
+  // Whoever comes back after some turns hears of this turn, not of the oldest.
+  const missed = view.log.slice(since).filter((l) => l.start).length > 1;
+  const from = missed ? view.log.findLastIndex((l) => l.start) : since;
+  const told = view.log.slice(from).filter(worth).slice(0, 3);
   return (told.length ? told : [view.log.findLast(worth)])
     .map((l) => l?.text ?? "")
     .join(" ");
@@ -744,7 +747,7 @@ const menuSheet = () =>
               ? button("pace", `Computer players: ${pace()} pace`)
               : "") +
             button("new", "New game")
-    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. <span class="keys">Keys: C chat, L log, R replay, T clock, U undo, M sound.</span></p>' : ""}${CREDITS}`,
+    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen.</p>' : ""}<p class="small keys">Keys: left and right go round what you can choose, Enter chooses, Escape goes back, L log, ${lesson ? "" : `R replay, U undo, ${room ? "C chat, T clock, " : ""}`}M sound.</p>${CREDITS}`,
   );
 function marketSheet() {
   sheet(
@@ -1673,10 +1676,30 @@ document.addEventListener("click", (event) => {
   const { targets } = current();
   const holder = el.parentElement.closest("[data-key]");
   const key = [el, holder].find((x) => targets.has(x?.dataset.key)) ?? el;
+  const region = regionOf(event.target); // none if the tap was a choice
   pick(key.dataset.key);
-  const region = regionOf(event.target);
   if (region && !canHover.matches) showRegion(region);
 });
+const TOOL = /^(undo|redo|log|chat|menu|mute|hurry|timer)/;
+/** The arrow keys go round what can be chosen now, past everything else. */
+function step(by) {
+  const { mine, targets } = current();
+  if (!mine) return;
+  const parts = [...document.querySelectorAll("#app [data-key], #prompt .btn")];
+  const spots = parts
+    .filter(({ dataset, disabled }) =>
+      dataset.key
+        ? targets.has(dataset.key)
+        : !disabled && !TOOL.test(dataset.do),
+    )
+    // A rival is chosen by name.
+    .map((el) => (el.matches("section") ? el.querySelector("button") : el))
+    .filter((el) => el.getClientRects().length);
+  if (!spots.length) return;
+  const at = spots.indexOf(document.activeElement);
+  const next = at < 0 && by < 0 ? -1 : at + by;
+  spots.at(next % spots.length).focus();
+}
 document.addEventListener("keydown", (event) => {
   const spot = event.target.closest?.('#map [role="button"]');
   if (spot && (event.key === "Enter" || event.key === " ")) {
@@ -1709,6 +1732,10 @@ document.addEventListener("keydown", (event) => {
     if (key === "arrowright") REPLAY.next();
     if (key === "r") REPLAY.leave();
     return;
+  }
+  if (key === "arrowright" || key === "arrowleft") {
+    event.preventDefault();
+    return step(key === "arrowright" ? 1 : -1);
   }
   if (key === "l") logSheet();
   if (key === "u" && current().mine && travel().undo) DO.undo();
