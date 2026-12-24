@@ -73,10 +73,10 @@ export function explain(id) {
   )}${c.actions.length ? `<h3>Once a turn, one of</h3>${list(c.actions.map((a) => ACTION[a](c.rank)))}` : ""}${c.prize ? `<p>Whoever betrays it may take a ${title(c.prize)} prize.</p>` : ""}`;
 }
 
-export const GUIDE = `<h2>How to play</h2><div class="guide">
+export const GUIDE = `<h2>How to play</h2><p>These are the rules in short. The lesson on the start screen teaches them move by move.</p><div class="guide">
 <section><h3>The goal</h3><p>Have the most points when the game ends. Points come only from the four Dominance Checks hidden in the deck. The game stops early if a check leaves somebody 4 points ahead.</p></section>
 <section><h3>Your turn</h3><p>Take up to two actions, then end your turn.</p><ul>
-<li><b>Buy</b> a market card into your hand. The price is one rupee for each column to its left, and those rupees land on the cards you passed over.</li>
+<li><b>Buy</b> a market card into your hand. The price is the number beside it, twice that while the military suit is favored. Your rupees land on the cheaper cards above it.</li>
 <li><b>Play</b> a card from your hand to either end of your court. If a rival rules its region, you owe them a bribe of one rupee for each of their tribes there.</li>
 <li><b>Use</b> a court card for one of the actions printed on it. Cards of the favored suit act for free. If a rival has the most spies on your card, you owe them a bribe to use it.</li></ul></section>
 <section><h3>Ruling a region</h3><p>You rule where your tribes plus your coalition's armies outnumber everybody else's, and you have at least one tribe. You need to rule to build, and ruling lets you tax players and collect bribes.</p></section>
@@ -84,9 +84,9 @@ export const GUIDE = `<h2>How to play</h2><div class="guide">
 <li><b>One coalition has at least 4 more blocks than each other one:</b> only players loyal to it score, by influence, for 5, 3 and 1 points. All blocks are then cleared. Influence is 1, plus 1 for each patriot, prize and gift.</li>
 <li><b>Otherwise:</b> everybody counts their own cylinders in play: tribes, spies and gifts. The most scores 3 and the second scores 1.</li>
 <li>The last check counts double.</li></ul></section>
-<section><h3>Ending your turn</h3><p>Your court holds 3 cards plus your purple stars, and your hand holds 2 plus your blue stars. Discard what is over. Then the market slides left and fills up. An event in the first column takes effect when it slides off.</p></section>
+<section><h3>Ending your turn</h3><p>Your court holds 3 cards plus your purple stars, and your hand holds 2 plus your blue stars. Discard what is over. An event on the 0 line then takes effect and leaves. The cards move up to fill the gaps, and new ones are drawn.</p></section>
 <section><h3>Easy to forget</h3><ul>
 <li>You cannot buy a card you put rupees on this turn.</li>
 <li>Losing your last tribe in a region discards your political cards from there, and the other way round.</li>
 <li>Playing a patriot of another coalition changes your loyalty and costs you your gifts, prizes and old patriots.</li></ul></section>
-</div><p class="small">This is a summary. The <a href="https://wehrlegig.com/pages/resources" target="_blank" rel="noopener">publisher's page</a> has the full rulebook. Rest the pointer on a card, or view it, to read what it does.</p>`;
+</div><p class="small">The <a href="https://wehrlegig.com/pages/resources" target="_blank" rel="noopener">publisher's page</a> has the full rulebook. Rest the pointer on a card, or view it, to read what it does.</p>`;

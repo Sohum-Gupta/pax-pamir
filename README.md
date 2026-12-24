@@ -15,6 +15,21 @@ npm run simulate -- 100   # 100 random games for each player count
 
 It needs Node 22.13 or newer, a current browser, and has no dependencies.
 
+## Learning the game
+
+**Learn to play** on the start screen is a lesson in nine short chapters, played
+on the real table with the real rules. For a group, open a table and choose
+**Learn together**: everybody follows the same lesson on their own screen, takes
+turns at the controls, and moves on once all have read a step. A first game after
+that has a coach, who explains each new thing when it happens. Every player can
+switch their own coach on or off in the menu.
+
+| File             | What it does                                                  |
+| ---------------- | ------------------------------------------------------------- |
+| `game/lesson.js` | The chapters: positions, words and the moves each step allows |
+| `web/lesson.js`  | The lesson's prompt bar, chapter list and highlights          |
+| `web/coach.js`   | What the coach says in a real game, from the seat's own view  |
+
 ## Playing online
 
 Open a table, send the invitation link, and start once everybody is there. A

@@ -1,7 +1,7 @@
 // The coach in a real game: explains each new thing the first time it happens,
 // and says what matters on your turn. It knows only what the seat's own view
 // shows, so it never gives away anything hidden.
-import { CARDS, title } from "../game/data.js";
+import { CARDS, PUBLIC_WITHDRAWAL, title } from "../game/data.js";
 import { plural } from "./panels.js";
 
 const STORE = "pax-pamir-coach";
@@ -49,6 +49,13 @@ const checkColumn = (view) =>
       row.map((x, col) => (CARDS[x.card]?.check ? col : 9)),
     ),
   );
+/** An event that somebody could still buy before it falls off the market. */
+const edgeEvent = (view) =>
+  view.market
+    .map((row) => row[0].card)
+    .find(
+      (id) => CARDS[id]?.event && !CARDS[id].check && id !== PUBLIC_WITHDRAWAL,
+    );
 const me = (view) => view.players[view.seat];
 const nameOf = (view, p) => (p === view.seat ? "You" : view.players[p].name);
 
@@ -170,14 +177,9 @@ const NEWS = [
   },
   {
     id: "event",
-    when: (v) =>
-      v.market.some((r) => CARDS[r[0].card]?.event && !CARDS[r[0].card].check),
-    say: (v) => {
-      const row = v.market.find(
-        (r) => CARDS[r[0].card]?.event && !CARDS[r[0].card].check,
-      );
-      return `**${CARDS[row[0].card].ifPurchased.title}** is at the edge of the market. An event does one thing when bought, and another when it falls off at the end of this turn. Read both halves before you let it go.`;
-    },
+    when: (v) => edgeEvent(v),
+    say: (v, id) =>
+      `**${CARDS[id].ifPurchased.title}** is at the edge of the market. An event does one thing when bought, and another when it falls off at the end of this turn. Read both halves before you let it go.`,
   },
 ];
 
@@ -247,7 +249,7 @@ const ADVICE = [
     return free.length
       ? [
           "free",
-          `**${list(free.map((x) => CARDS[x.card].name))}** can act for free now, because of the favored suit. That is on top of your two actions.`,
+          `**${list(free.map((x) => CARDS[x.card].name))}** can act for free this turn, on top of your two actions.`,
         ]
       : null;
   },
