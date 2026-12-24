@@ -5,6 +5,14 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { DEFAULT_OPTIONS, RuleError, createGame } from "../game/engine.js";
 import { canTravel, play, redo, startSession, undo } from "../game/history.js";
+import {
+  CHAPTERS,
+  advance as study,
+  back,
+  lessonStep,
+  newLesson,
+  retry,
+} from "../game/lesson.js";
 import { pickMove } from "../game/policy.js";
 import { viewFor } from "../game/view.js";
 import {
@@ -136,6 +144,8 @@ export function openRooms(
       me: p,
       host: p === 0,
       options: room.options,
+      lesson: room.lesson ? { ...room.lesson, hands: hands(room) } : null,
+      taught: !!room.taught,
       seats: room.seats.map((x, q) => ({
         name: x.name,
         bot: x.bot,
@@ -149,6 +159,23 @@ export function openRooms(
       travel: session ? canTravel(session, p) : null,
       view: session ? viewFor(session.game, p) : null,
     };
+  }
+  /** The people who are here now, or everybody if the table looks empty. */
+  function pupils(room) {
+    const people = room.seats.flatMap((x, p) => (x.bot ? [] : [p]));
+    const here = [...(present.get(room.id)?.keys() ?? [])].map((x) =>
+      seatOf(room, x),
+    );
+    const now = people.filter((p) => here.includes(p));
+    return now.length ? now : people;
+  }
+  /** Who has the controls: people take turns, a chapter each. */
+  function hands(room) {
+    const people = room.seats.flatMap((x, p) => (x.bot ? [] : [p]));
+    const from = room.lesson.chapter % people.length;
+    const order = [...people.slice(from), ...people.slice(0, from)];
+    const now = pupils(room);
+    return order.find((p) => now.includes(p));
   }
   const stamp = (id) => `${boot}.${changes.get(id) ?? 0}`;
   /** Wakes everybody who is waiting for this table to change. */
@@ -288,6 +315,49 @@ export function openRooms(
     if (room.status !== "lobby")
       throw new Refusal(409, "The game has already started.");
   };
+  const beforeGame = (room) => {
+    if (!["lobby", "lesson"].includes(room.status))
+      throw new Refusal(409, "The game has already started.");
+  };
+  /** Moves the lesson on. Everybody then has to say they have read the step. */
+  const turnTo = (room, work) =>
+    change(room, (r) => {
+      r.lesson = { ...work(r.lesson), ready: [] };
+    });
+  const LESSON = {
+    // Done with reading. The lesson waits for everybody who is here.
+    next(room, p) {
+      const ready = [...new Set([...room.lesson.ready, p])];
+      if (pupils(room).every((q) => ready.includes(q)))
+        return turnTo(room, (x) => study(x));
+      return change(room, (r) => {
+        r.lesson.ready = ready;
+      });
+    },
+    force(room, p) {
+      onlyHost(p);
+      return turnTo(room, (x) => study(x));
+    },
+    pick(room, p, { choice }) {
+      if (p !== hands(room))
+        throw new Refusal(409, "Somebody else has the controls.");
+      return turnTo(room, (x) => study(x, choice));
+    },
+    retry(room, p) {
+      if (p !== hands(room)) onlyHost(p);
+      return turnTo(room, retry);
+    },
+    back(room, p) {
+      onlyHost(p);
+      return turnTo(room, back);
+    },
+    chapter(room, p, { chapter }) {
+      onlyHost(p);
+      if (!Number.isInteger(chapter) || !CHAPTERS[chapter])
+        throw new Refusal(400, "There is no such chapter.");
+      return turnTo(room, () => newLesson(chapter));
+    },
+  };
   const travelBy = (travel) => (room, p, input) => {
     if (room.status === "lobby")
       throw new Refusal(409, "The game has not started.");
@@ -379,17 +449,39 @@ export function openRooms(
     },
     /** The host can clear any other seat, and anybody can leave their own. */
     remove(room, p, { seat }) {
-      onlyLobby(room);
+      beforeGame(room);
       if (!Number.isInteger(seat) || seat < 1 || seat >= room.seats.length)
         throw new Refusal(400, "Choose another player's seat.");
       if (seat !== p) onlyHost(p);
       return change(room, (r) => {
         r.seats.splice(seat, 1);
+        if (r.lesson) r.lesson.ready = [];
       });
+    },
+    /** Opens the lesson for the whole table. */
+    learn(room, p) {
+      onlyHost(p);
+      onlyLobby(room);
+      return change(room, (r) => {
+        r.status = "lesson";
+        r.taught = true;
+        r.lesson = { ...newLesson(), ready: [] };
+      });
+    },
+    lesson(room, p, input) {
+      if (room.status !== "lesson")
+        throw new Refusal(409, "There is no lesson at this table now.");
+      // Several people press at once. A late press must not skip a step.
+      if (input.step !== lessonStep(room.lesson)) return room;
+      const work = Object.hasOwn(LESSON, input.op) ? LESSON[input.op] : null;
+      if (!work) throw new Refusal(400, "The lesson has no such thing.");
+      if (room.lesson.done && !["back", "chapter"].includes(input.op))
+        return room;
+      return work(room, p, input);
     },
     start(room, p) {
       onlyHost(p);
-      onlyLobby(room);
+      beforeGame(room);
       if (room.seats.length < 2)
         throw new Refusal(409, "Pax Pamir needs at least two players.");
       return change(room, (r) => {
@@ -397,6 +489,7 @@ export function openRooms(
         const seed = randomBytes(4).readUInt32LE();
         r.session = startSession(createGame(names, r.options, seed));
         r.status = "playing";
+        r.lesson = null;
         r.clock = newClock(r.timer, names.length);
         follow(r.clock, r.session.game);
         return { cut: 0, game: r.session.game };
@@ -493,7 +586,7 @@ export function openRooms(
       const room = load(id);
       if (!same(room.invite, hash(invite)))
         throw new Refusal(403, "This invitation link is not complete.");
-      if (room.status !== "lobby")
+      if (!["lobby", "lesson"].includes(room.status))
         throw new Refusal(409, "This game has already started.");
       if (room.seats.length >= SEATS)
         throw new Refusal(409, "The table is full.");

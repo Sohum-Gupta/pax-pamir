@@ -55,10 +55,12 @@ export function lobbyHTML(room, link) {
         : `<p>${rules.length ? `${rules.join(". ")}.` : "The standard rules."}</p>`
     }
     <p>Clock: ${clockSummary(room.clock.config)}.</p>
+    ${host && seats.length > 1 ? "<p>Is this somebody's first game? <b>Learn together</b> takes the whole table through it in about 20 minutes, each on their own screen. Then you deal a real game with a coach.</p>" : ""}
     <div class="acts">${
       host
         ? seats.length > 1
-          ? btn("start", "Start the game", "go")
+          ? btn("start", "Start the game", "go") +
+            btn("learn", "Learn together")
           : '<p class="wait">You need at least one more player.</p>'
         : '<p class="wait">The host will start the game.</p>'
     }${host ? btn("timers", "Set a clock") : ""}${btn("home", "Back")}</div>`;
