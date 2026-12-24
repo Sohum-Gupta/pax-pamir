@@ -1015,7 +1015,10 @@ td:last-child {
   margin: 10px 0;
   font-weight: 700;
 }
-.field select {
+.field select,
+.field input {
+  width: 100%;
+  box-sizing: border-box;
   font: 600 17px var(--sans);
   height: 44px;
   padding: 0 10px;
@@ -1032,14 +1035,110 @@ td:last-child {
   color: var(--soft);
 }
 #clock {
-  font: 700 19px/1 var(--serif);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1.5px solid #0004;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: 700 17px/1.1 var(--serif);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
 }
-#clock:not(:empty) {
-  padding: 0 6px;
+#clock small {
+  font: 600 12px/1.1 var(--sans);
+}
+.low {
+  color: var(--go);
 }
 #clock.low {
   color: var(--go);
+  border-color: currentColor;
+}
+.clock {
+  width: min(620px, 86vw);
+}
+.clock .time {
+  margin: 0;
+  font: 700 52px/1.1 var(--serif);
+  font-variant-numeric: tabular-nums;
+}
+.clock small {
+  color: var(--soft);
+}
+.spent {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+  font-variant-numeric: tabular-nums;
+}
+.spent li {
+  display: grid;
+  gap: 3px;
+  align-content: start;
+  padding: 10px 12px;
+  border: 2px solid #0002;
+  border-radius: 8px;
+}
+.spent .on {
+  border-color: var(--go);
+}
+.spent em {
+  color: #1d6b3a;
+  font-style: normal;
+  font-weight: 700;
+}
+.meter {
+  height: 8px;
+  border-radius: 4px;
+  background: #0002;
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: #1d6b3a;
+}
+.low + .meter i {
+  background: var(--go);
+}
+details {
+  margin-top: 10px;
+}
+summary {
+  min-height: 36px;
+  font-weight: 700;
+  line-height: 36px;
+  cursor: pointer;
+}
+#clock-news {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#clock-news li {
+  padding: 4px 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  align-items: end;
+  gap: 0 12px;
+}
+#clock-oops {
+  color: var(--go);
+  font-weight: 700;
+}
+#clock-oops:empty {
+  display: none;
 }
 #scrub {
   flex: 0 1 300px;
@@ -1112,13 +1211,18 @@ td:last-child {
 #toasts {
   position: fixed;
   z-index: 60;
-  left: 50%;
-  top: 14px;
+  inset: 14px auto auto 50%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
   transform: translateX(-50%);
   width: min(480px, calc(100vw - 24px));
-  display: grid;
-  gap: 8px;
   pointer-events: none;
+}
+#toasts p + p {
+  margin-top: 8px;
 }
 #toasts p,
 #offline {

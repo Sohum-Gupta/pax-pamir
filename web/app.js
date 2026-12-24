@@ -36,7 +36,6 @@ import {
   callBack,
   calm as stopCalling,
   chatHTML,
-  countdown,
   joinHTML,
   lobbyHTML,
   newLinkHTML,
@@ -45,6 +44,13 @@ import {
   replayHTML,
   seatLinkHTML,
   setQuiet,
+  chipParts,
+  clockButtonsHTML,
+  clockNewsHTML,
+  clockNow,
+  clockNowHTML,
+  timerConfig,
+  timerFormHTML,
   timersHTML,
   toast,
 } from "./online.js";
@@ -131,15 +137,17 @@ function promptHTML(mine, main, choices) {
       ? button("chat", `Chat${unread ? ` <small>${unread} new</small>` : ""}`)
       : "") +
     button("menu", "Menu");
-  const clock = room ? '<span id="clock" title="Time left"></span>' : "";
+  const clock = room
+    ? '<button type="button" id="clock" data-do="timers" title="Clock"></button>'
+    : "";
   if (view.phase === "over")
     return `<span class="say"><b>${esc(view.log.at(-1).text)}</b></span>${button("result", "See the scores", "go")}${menu}`;
   if (room?.clock.paused)
-    return `<span class="say"><b>The table is paused.</b> ${room.host ? "Resume it when everybody is ready." : "The host can resume it."}</span>${room.host ? button("timer:resume", "Resume", "go") : ""}${menu}`;
+    return `<span class="say"><b>The table is paused.</b> ${room.host ? "Resume it when everybody is ready." : "The host can resume it."}</span>${room.host ? button("timer:resume", "Resume", "go") : ""}${clock}${menu}`;
   if (room?.seats[seat].auto)
-    return `<span class="say"><b>The computer is playing for you.</b> ${esc(view.log.at(-1)?.text ?? "")}</span>${button(`auto:${seat}:off`, "Take your seat back", "go")}${menu}`;
+    return `<span class="say"><b>The computer is playing for you.</b> ${esc(view.log.at(-1)?.text ?? "")}</span>${button(`auto:${seat}:off`, "Take your seat back", "go")}${clock}${menu}`;
   if (room && timeIsUp())
-    return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${room.host ? button("timers", "Clock") : ""}${menu}`;
+    return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${clock}${menu}`;
   if (!mine) {
     const last = view.log.at(-1)?.text ?? "";
     return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(last)}</span>${clock}${room ? "" : button("hurry", "Skip ahead")}${menu}`;
@@ -365,6 +373,7 @@ function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
 $("#sheet").addEventListener("close", () => {
   const next = afterSheet;
   afterSheet = null;
+  $("#sheet").innerHTML = "";
   if (view) next?.();
 });
 
@@ -448,7 +457,7 @@ const menuSheet = () =>
           button("record", "Save a game record") +
           button("new", "Leave the table")
         : button("new", "New game")
-    }</div>${room ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, U undo.</p>' : ""}${CREDITS}`,
+    }</div>${room ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, T clock, U undo.</p>' : ""}${CREDITS}`,
   );
 function marketSheet() {
   sheet(
@@ -648,10 +657,11 @@ function arrive(next) {
   const title = room.seats.map((x) => x.name).join(", ");
   if (!old || title !== old.seats.map((x) => x.name).join(", "))
     keepSeat(room.id, { key: line.key, title });
-  for (const { text } of old
+  const fresh = old
     ? room.notices.filter((n) => n.at > (old.notices.at(-1)?.at ?? 0))
-    : [])
-    toast(text);
+    : [];
+  // The open clock window shows news of the clock itself.
+  for (const n of fresh) if (!n.clock || !$("#clock-now")) toast(n.text);
   if (room.status === "lobby") {
     const { invite } = mySeats()[room.id] ?? {};
     return cover(
@@ -664,6 +674,8 @@ function arrive(next) {
     r?.view?.decision.actor === r?.me && !r.seats[r.me].auto && !r.clock.paused;
   if (ready(room) && !(old?.view && ready(old))) callBack();
   if (!ready(room)) stopCalling();
+  if (fresh.some((n) => n.clock && n.seat === seat)) callBack("Your clock");
+  noteGains(old);
   if (replay) return;
   if (!old?.view) {
     view = room.view;
@@ -693,25 +705,45 @@ function arrive(next) {
   if (current().mine) showNeeded();
 }
 
-const leftNow = () =>
-  room?.clock.remaining == null
-    ? null
-    : room.clock.remaining -
-      (room.clock.paused ? 0 : Date.now() - room.received);
 const timeIsUp = () =>
-  room.clock.config.expiry !== "overtime" && (leftNow() ?? 1) <= 0;
+  room.clock.config.expiry !== "overtime" &&
+  (clockNow(room).remaining ?? 1) <= 0;
+let gain = null; // time just added to each bank, shown for a moment
+let gainTimer = 0;
+function noteGains(old) {
+  const [before, now] = [old?.clock.gained, room.clock.gained];
+  if (!before || !now || !room.clock.bank) return;
+  const more = now.map((ms, p) => Math.max(0, ms - before[p]));
+  if (!more.some(Boolean)) return;
+  gain = more;
+  clearTimeout(gainTimer);
+  gainTimer = setTimeout(() => (gain = null), 2500);
+}
+/** Redraws only what differs, so that a click never lands on a dead button. */
+const drawn = new WeakMap();
+function draw(el, html) {
+  if (!el || drawn.get(el) === html) return;
+  drawn.set(el, html);
+  el.innerHTML = html;
+}
 let wasUp = false;
 function tick() {
-  if (!room?.view || replay) return;
+  if (!room?.view) return;
+  if (room.status === "playing" && $("#clock-now")) {
+    draw($("#clock-now"), clockNowHTML(room, gain));
+    draw($("#clock-acts"), clockButtonsHTML(room));
+    draw($("#clock-news"), clockNewsHTML(room));
+  }
+  if (replay) return;
   if (timeIsUp() !== wasUp) {
     wasUp = !wasUp;
     return render();
   }
   const el = $("#clock");
-  const left = leftNow();
-  if (!el || left === null) return;
-  el.textContent = countdown(left);
-  el.classList.toggle("low", left < 30_000);
+  if (!el) return;
+  const { text, note, low } = chipParts(room, gain);
+  draw(el, `<b>${text}</b>${note ? `<small>${note}</small>` : ""}`);
+  el.classList.toggle("low", low);
 }
 setInterval(tick, 500);
 
@@ -804,14 +836,12 @@ const FORMS = {
     sit(id, key);
   },
   async timer(form) {
-    const data = Object.fromEntries(new FormData(form));
-    const config = {
-      turn: Number(data.turn),
-      bank: Number(data.bank),
-      increment: Number(data.increment),
-      expiry: data.expiry,
-    };
-    if (await send("timer", { op: "set", config })) $("#sheet").close();
+    form.querySelector('[role="alert"]').textContent = "";
+    if (!(await send("timer", { op: "set", config: timerConfig(form) })))
+      return;
+    if (room.status === "lobby") return $("#sheet").close();
+    form.closest("details").open = false;
+    $("#limits").innerHTML = timerFormHTML(room.clock.config);
   },
   async say(form) {
     const field = form.querySelector("input");
@@ -900,11 +930,15 @@ const DO = {
       DO.home();
     }
   },
-  timers: () => sheet(timersHTML(room), { then: () => {} }),
+  timers() {
+    sheet(timersHTML(room), { then: () => {} });
+    tick();
+  },
   async timer(rest) {
-    const [op, seconds] = rest.split(":");
-    await send("timer", { op, seconds: Number(seconds) || undefined });
-    if ($("#sheet").open) $("#sheet").close();
+    const [op, seconds, p] = rest.split(":");
+    const time = seconds && { seconds: Number(seconds), seat: Number(p) };
+    if ((await send("timer", { op, ...time })) && $("#limits"))
+      $("#limits").innerHTML = timerFormHTML(room.clock.config);
   },
   players: () => sheet(playersHTML(room)),
   async auto(rest) {
@@ -978,6 +1012,11 @@ document.addEventListener("input", (event) => {
   if (event.target.id === "scrub" && replay) seek(Number(event.target.value));
 });
 document.addEventListener("change", (event) => {
+  if (event.target.name === "pace")
+    $("#limits").innerHTML = timerFormHTML(
+      room.clock.config,
+      event.target.value,
+    );
   if (!event.target.dataset.option) return;
   const on = (key) => $(`[data-option="${key}"]`).checked;
   send("options", {
@@ -1036,6 +1075,7 @@ document.addEventListener("keydown", (event) => {
     DO.chat();
   }
   if (key === "r") openReplay();
+  if (key === "t" && room.status === "playing") DO.timers();
 });
 
 // ---- The full card, beside whatever the pointer rests on

@@ -86,7 +86,7 @@ const clockSummary = ({ turn, bank, increment }) =>
     increment && `${words(increment)} more every turn`,
   ]
     .filter(Boolean)
-    .join(", ") || "none";
+    .join(", ") || "no time limit";
 
 export function countdown(ms) {
   const over = ms < 0;
@@ -105,55 +105,182 @@ export function countdown(ms) {
   return over ? `+${text}` : text;
 }
 
-const CHOICES = {
-  turn: ["Each turn", [0, 60, 120, 300, 600, 1800, DAY, 3 * DAY, 7 * DAY]],
-  bank: [
-    "Each player, for the whole game",
-    [0, 600, 1200, 1800, 2700, 3600, 5400, 7 * DAY],
-  ],
-  increment: ["Added to that every turn", [0, 10, 30, 60, 120, 3600, DAY]],
+/** The room's clock at this moment, counted on from the last update. */
+export function clockNow({ clock: c, status, received }) {
+  let dt = 0;
+  if (status === "playing" && !c.paused && c.actor !== null) {
+    dt = Date.now() - received;
+    if (c.remaining !== null && c.config.expiry !== "overtime")
+      dt = Math.min(dt, Math.max(0, c.remaining));
+  }
+  const drain = c.bank && !c.opening ? Math.max(0, dt - c.grace) : 0;
+  const count = (list, by) =>
+    list.map((ms, p) => (p === c.actor ? ms + by : ms));
+  return {
+    ...c,
+    remaining: c.remaining === null ? null : c.remaining - dt,
+    grace: Math.max(0, c.grace - dt),
+    spent: count(c.spent, dt),
+    total: count(c.total, dt),
+    used: count(c.used, drain),
+    bank: c.bank && count(c.bank, -drain),
+  };
+}
+export const isTimed = ({ config }) => config.turn > 0 || config.bank > 0;
+/** During free time to answer the bank stands still, so show the bank. */
+const shown = (c) =>
+  c.binding === "bank" && c.grace > 0 ? c.bank[c.actor] : c.remaining;
+const isUp = (c) =>
+  c.remaining !== null && c.remaining <= 0 && c.config.expiry !== "overtime";
+
+function clockWords(c) {
+  if (c.paused) return "Paused";
+  if (c.remaining === null) return isTimed(c) ? "Waiting" : "Untimed";
+  if (isUp(c)) return "Time is up";
+  return countdown(shown(c));
+}
+/** The clock in the prompt, as { text, note, low }. It opens the clock window. */
+export function chipParts(room, gain) {
+  const c = clockNow(room);
+  const running = !c.paused && c.remaining !== null && !isUp(c);
+  let note = "";
+  if (running) {
+    if (gain?.[c.actor]) note = `+${countdown(gain[c.actor])}`;
+    else if (c.remaining < 0) note = "over time";
+    else if (c.binding === "bank" && c.grace > 0)
+      note = `${countdown(c.grace)} free first`;
+    else if (c.config.bank) note = c.binding === "bank" ? "bank" : "turn";
+  }
+  return { text: clockWords(c), note, low: running && c.remaining < 30_000 };
+}
+
+/** The part of the clock window that is redrawn while time runs. */
+export function clockNowHTML(room, gain) {
+  const c = clockNow(room);
+  const name = c.actor === null ? "" : esc(room.seats[c.actor].name);
+  const limit = c.opening
+    ? "for the opening choice"
+    : c.binding === "bank"
+      ? "from their time bank"
+      : "for this turn";
+  const line = !name
+    ? "Nobody has to decide anything."
+    : c.remaining === null
+      ? `${name} is deciding.`
+      : isUp(c)
+        ? `${name} is out of time. ${c.config.expiry === "computer" ? "The computer is playing for them." : "The host can add time."}`
+        : c.remaining < 0
+          ? `${name} is over the time ${limit}.`
+          : `${name} is deciding, with this much left ${limit}.`;
+  const free =
+    c.grace > 0 && c.bank && !c.paused
+      ? ` The first ${countdown(c.grace)} of this answer is free.`
+      : "";
+  const rows = room.seats.map((x, p) => {
+    const left = c.bank?.[p];
+    const most = Math.max(c.config.bank * 1000, left ?? 0);
+    const bank = c.bank
+      ? `<span class="${left <= 0 ? "low" : ""}">${left < 0 ? `Bank overdrawn by ${countdown(-left)}` : `Bank ${countdown(left)} left`}${gain?.[p] ? ` <em>+${countdown(gain[p])}</em>` : ""}</span>
+        <i class="meter"><i style="width:${Math.max(0, (100 * left) / most)}%"></i></i>`
+      : "";
+    const used = c.bank ? `${countdown(c.used[p])} used from the bank, ` : "";
+    return `<li class="${p === c.actor ? "on" : ""}"><b>${chip(p)}${esc(x.name)}</b>${bank}<span>${countdown(c.spent[p])} this turn</span><small>${used}${countdown(c.total[p])} in the whole game</small></li>`;
+  });
+  return `<p class="time ${!c.paused && c.remaining < 30_000 && c.remaining !== null ? "low" : ""}">${clockWords(c)}</p>
+    <p>${line}${free}${isTimed(c) ? ` <small>Limits: ${clockSummary(c.config)}.</small>` : ""}</p>
+    <ul class="spent">${rows.join("")}</ul>`;
+}
+/** The host's buttons, which only change when the clock itself does. */
+export function clockButtonsHTML(room) {
+  const { clock } = room;
+  if (!room.host)
+    return "<p>The host can change the clock, pause it and add time.</p>";
+  const on = isTimed(clock);
+  const more = isSlow(clock.config) ? 3600 : 60;
+  return `<div class="acts">${btn("timer:restart", on ? "Restart the clock" : "Start the clock", on ? "" : "go")}${on ? btn("timer:stop", "Remove the clock") : ""}${clock.paused ? btn("timer:resume", "Resume the table", "go") : btn("timer:pause", "Pause the table")}${on && clock.actor !== null ? btn(`timer:add:${more}:${clock.actor}`, `Give ${esc(room.seats[clock.actor].name)} ${words(more)}`) : ""}</div>
+    <p class="small">${on ? "Restarting fills every time bank and gives this turn its full time. Removing plays on without limits." : `This starts with ${clockSummary(clock.last)}. You can choose other times below.`} The game itself stays exactly as it is.</p>`;
+}
+export const clockNewsHTML = (room) =>
+  room.notices
+    .filter((n) => n.clock)
+    .reverse()
+    .map(
+      (n) =>
+        `<li><time>${new Date(n.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time> ${esc(n.text)}</li>`,
+    )
+    .join("") || "<li>Nothing yet.</li>";
+
+// The form asks for whole turns and games in minutes or in hours.
+const PACE = {
+  none: { label: "No time limit" },
+  minutes: { label: "Live, in minutes", unit: 60, turn: 300 },
+  hours: { label: "Over days, in hours", unit: 3600, turn: DAY },
 };
 const EXPIRY = {
   computer: "The computer plays for them",
   pause: "The game waits for the host",
   overtime: "Nothing, the clock runs on",
 };
-export function timersHTML(room) {
-  const { config, paused, bank, actor } = room.clock;
-  const select = (name, label, list) =>
+const isSlow = ({ turn, bank }) => turn > 3600 || bank > 36_000;
+export function timerFormHTML(config, pace = null) {
+  pace ??= isTimed({ config })
+    ? isSlow(config)
+      ? "hours"
+      : "minutes"
+    : "none";
+  const { unit, turn } = PACE[pace];
+  // Changing the pace starts from its usual turn limit.
+  const same = isTimed({ config }) && isSlow(config) === (pace === "hours");
+  const at = same ? config : { turn, bank: 0, increment: 0 };
+  const number = (name, label, value, max, step) =>
+    `<label class="field"><span>${label}</span><input name="${name}" type="number" inputmode="decimal" min="0" max="${max}" step="${step}" placeholder="No limit" value="${value || ""}"></label>`;
+  const select = (name, label, list, chosen) =>
     `<label class="field"><span>${label}</span><select name="${name}">${list
       .map(
         ([value, text]) =>
-          `<option value="${value}" ${value === config[name] ? "selected" : ""}>${text}</option>`,
+          `<option value="${value}" ${value === chosen ? "selected" : ""}>${text}</option>`,
       )
       .join("")}</select></label>`;
+  const paces = Object.entries(PACE).map(([key, { label }]) => [key, label]);
+  const rounded = (seconds) => Math.round((seconds / unit) * 100) / 100;
+  const name = pace === "hours" ? "Hours" : "Minutes";
+  const [turns, banks] = pace === "hours" ? [168, 336] : [60, 600];
+  return (
+    select("pace", "Pace", paces, pace) +
+    (unit
+      ? `<div class="pair">${number("turn", `${name} for each turn`, rounded(at.turn), turns, "any")}${number("bank", `${name} in each player's time bank`, rounded(at.bank), banks, "any")}</div>
+        ${number("increment", "Seconds added to the bank every turn", at.increment, DAY, 1).replace("No limit", "None")}
+        ${select("expiry", "When time runs out", Object.entries(EXPIRY), config.expiry)}`
+      : "")
+  );
+}
+export function timerConfig(form) {
+  const data = Object.fromEntries(new FormData(form));
+  const { unit } = PACE[data.pace];
+  if (!unit) return { turn: 0, bank: 0 };
+  const config = {
+    turn: Math.round(data.turn * unit),
+    bank: Math.round(data.bank * unit),
+    increment: data.bank > 0 ? Number(data.increment) : 0,
+    expiry: data.expiry,
+  };
+  if (!isTimed({ config }))
+    throw new Error("Enter a turn limit, a time bank, or both.");
+  return config;
+}
+const EXPLAIN = `<details><summary>How the clock works</summary>
+  <p>A turn limit covers one whole turn, however many actions and answers it takes. A time bank lasts a player the whole game, and can grow a little every turn. With both, whichever runs out first counts.</p>
+  <p>When you have to answer on somebody else's turn, only your clock runs, and the first 10 seconds do not touch your bank. Neither does the choice of your first loyalty. Undo does not give time back.</p>
+  <p>The clock stands still while the table is paused and while the game's own server is off. It keeps running when a player only loses their connection.</p></details>`;
+
+export function timersHTML(room) {
   const playing = room.status === "playing";
-  const on = config.turn || config.bank;
-  const banks = bank
-    ? `<table>${room.seats.map((x, p) => `<tr><th>${chip(p)}${esc(x.name)}</th><td>${countdown(bank[p])}</td></tr>`).join("")}</table>`
-    : "";
-  const now = playing
-    ? `<p>${paused ? "The table is paused." : on ? `Now: ${clockSummary(config)}.` : "Nobody is on a clock."}</p>${banks}`
-    : "";
-  if (!room.host)
-    return `<h2>Clock</h2>${now}<p>Only the host can change the clock.</p>`;
-  const controls = playing
-    ? `<div class="acts">${paused ? btn("timer:resume", "Resume", "go") : btn("timer:pause", "Pause the table")}${on && actor !== null ? btn("timer:add:120", `Give ${esc(room.seats[actor].name)} 2 minutes`) + btn("timer:add:86400", "Give a day") : ""}</div>`
-    : "";
-  const lists = Object.entries(CHOICES).map(([name, [label, values]]) => {
-    // Keep a setting that is not on the list, rather than changing it unasked.
-    const all = [...new Set([...values, config[name]])].sort((a, b) => a - b);
-    return select(
-      name,
-      label,
-      all.map((n) => [
-        n,
-        n ? words(n) : name === "increment" ? "Nothing" : "No limit",
-      ]),
-    );
-  });
-  return `<h2>Clock</h2>${now}${controls}<form id="timer">${lists.join("")}${select("expiry", "When time runs out", Object.entries(EXPIRY))}
-    <p id="clock-oops" role="alert"></p><button class="btn go">${playing ? "Restart with these times" : "Use these times"}</button></form>`;
+  const form = (label) =>
+    `<form id="timer"><div id="limits">${timerFormHTML(room.clock.config)}</div><p id="clock-oops" role="alert"></p><button class="btn ${playing ? "" : "go"}">${label}</button></form>`;
+  if (!playing) return `<h2>Clock</h2>${form("Use these times")}${EXPLAIN}`;
+  return `<div class="clock"><h2>Clock</h2><div id="clock-now"></div><div id="clock-acts"></div>
+    ${room.host ? `<details><summary>Change the times</summary>${form("Use these times")}<p class="small">This turn gets its full new time. Time already used from a bank stays used, unless you restart the clock.</p></details>` : ""}
+    <details><summary>What happened to the clock</summary><ul id="clock-news" class="small"></ul></details>${EXPLAIN}</div>`;
 }
 
 // ---------------------------------------------------------------- Players, menu, chat
@@ -215,6 +342,9 @@ export function toast(text, { bad = false } = {}) {
   el.textContent = text;
   const host = document.querySelector("#toasts");
   host.append(el);
+  // Shown again each time, to come out above any open window.
+  if (host.matches(":popover-open")) host.hidePopover();
+  host.showPopover?.();
   while (host.children.length > 3) host.firstChild.remove();
   setTimeout(() => el.remove(), 6000);
 }
@@ -258,12 +388,12 @@ function chime() {
 }
 const TITLE = document.title;
 let flashing = 0;
-export function callBack() {
+export function callBack(words = "Your turn!") {
   chime();
   if (!document.hidden && document.hasFocus()) return;
   clearInterval(flashing);
   let on = false;
-  const flash = () => (document.title = (on = !on) ? "Your turn!" : TITLE);
+  const flash = () => (document.title = (on = !on) ? words : TITLE);
   flash();
   flashing = setInterval(flash, 1000);
 }
