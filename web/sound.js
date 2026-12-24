@@ -69,7 +69,14 @@ function wake() {
   if (!window.AudioContext) return;
   audio = new AudioContext();
   out = audio.createGain();
-  out.connect(audio.destination);
+  // Several effects at once must not crackle.
+  const limit = audio.createDynamicsCompressor();
+  limit.threshold.value = -6;
+  limit.knee.value = 4;
+  limit.ratio.value = 12;
+  limit.attack.value = 0.002;
+  limit.release.value = 0.15;
+  out.connect(limit).connect(audio.destination);
   level();
   for (const name of EFFECTS)
     fetch(url(name))
