@@ -4,9 +4,11 @@
 //
 //   node scripts/play.js          friends can join from anywhere
 //   node scripts/play.js --home   only from the same Wi-Fi
+//   node scripts/play.js --app    run by the Mac app (mac/), see talkToApp
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { homedir, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../server/app.js";
@@ -23,7 +25,12 @@ const home =
   (mac
     ? join(homedir(), "Library", "Application Support", "Pax Pamir")
     : join(homedir(), ".pax-pamir"));
-const port = Number(process.env.PORT ?? 3000);
+const inApp = process.argv.includes("--app");
+// The app's window remembers its seats by address, so its port stays the same
+// and is one that other programs are unlikely to want.
+const PORTS = { browser: 3000, app: 5859 };
+const port = Number(process.env.PORT ?? PORTS[inApp ? "app" : "browser"]);
+const local = `http://localhost:${port}/`;
 
 /** The tunnel program: installed already, kept from last time, or downloaded. */
 async function tunnelProgram() {
@@ -53,39 +60,78 @@ async function tunnelProgram() {
 
 let tunnel = null;
 let address = null;
+let opening = !process.argv.includes("--home");
 let closing = false;
+/** Resolves once friends can reach the address, and fails if that never works. */
 async function openTunnel() {
   const program = await tunnelProgram();
-  tunnel = spawn(
+  if (closing) throw new Error("it is closing");
+  const mine = (tunnel = spawn(
     program,
     ["tunnel", "--no-autoupdate", "--url", `http://localhost:${port}`],
     { stdio: ["ignore", "ignore", "pipe"] },
-  );
-  return new Promise((done, fail) => {
+  ));
+  const gone = new Promise((done) => {
+    mine.on("exit", done);
+    mine.on("error", done);
+  });
+  const url = await new Promise((done, fail) => {
     const slow = setTimeout(() => fail(new Error("no answer")), 40_000);
-    let text = "";
-    let url = null;
-    tunnel.stderr.on("data", (part) => {
-      if (address) return;
-      text += part;
-      url ??= text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)?.[0];
-      // The address works once a connection is registered behind it.
-      if (!url || !text.includes("Registered tunnel connection")) return;
-      clearTimeout(slow);
-      address = url;
-      listed(url).then(done);
-    });
-    tunnel.on("error", fail);
-    tunnel.on("exit", () => {
+    gone.then(() => {
       clearTimeout(slow);
       fail(new Error("it stopped"));
-      if (!address || closing) return;
-      address = null;
-      console.log(
-        "\nThe public address stopped working. Close this window and start again.",
-      );
+    });
+    let text = "";
+    let found = null;
+    mine.stderr.on("data", (part) => {
+      // After a long sleep Cloudflare may have given the address up. The
+      // program would go on asking for it forever.
+      if (/Unauthorized/.test(part)) mine.kill();
+      if (text === null) return;
+      text += part;
+      found ??= text.match(/https:\/\/[a-z0-9-]+\.trycloudflare\.com/)?.[0];
+      // The address works once a connection is registered behind it.
+      if (!found || !text.includes("Registered tunnel connection")) return;
+      text = null;
+      clearTimeout(slow);
+      done(found);
     });
   });
+  await listed(url);
+  return { url, gone };
+}
+
+/** Keeps a public address open. Calls `settled` after the first attempt. */
+async function keepAddress(settled) {
+  let pause = 5000;
+  while (!closing) {
+    let gone = null;
+    try {
+      const open = await openTunnel();
+      address = open.url;
+      gone = open.gone;
+      pause = 5000;
+    } catch (error) {
+      tunnel?.kill();
+      if (closing) return;
+      console.log(`No public address yet (${error.message}).`);
+      address = nearby();
+    }
+    opening = false;
+    app.refresh();
+    settled();
+    if (gone) {
+      await gone;
+      if (closing) return;
+      console.log("The public address stopped working. Getting a new one...");
+      address = null;
+      opening = true;
+      app.refresh();
+    } else {
+      await new Promise((done) => setTimeout(done, pause));
+      pause = Math.min(pause * 2, 300_000);
+    }
+  }
 }
 
 /**
@@ -113,15 +159,38 @@ async function listed(url) {
   );
 }
 
-const wifi = () =>
-  Object.values(networkInterfaces())
+/** This computer on its own network, or null. */
+function nearby() {
+  const found = Object.values(networkInterfaces())
     .flat()
-    .find((x) => x.family === "IPv4" && !x.internal)?.address;
+    .find((x) => x.family === "IPv4" && !x.internal);
+  return found ? `http://${found.address}:${port}` : null;
+}
 
 mkdirSync(home, { recursive: true });
+// Two servers must not share the saved tables.
+if (!process.env.PORT) {
+  for (const other of [PORTS.browser, PORTS.app]) {
+    const running = await fetch(`http://localhost:${other}/api/health`, {
+      signal: AbortSignal.timeout(2000),
+    })
+      .then((x) => x.json())
+      .catch(() => null);
+    if (running?.game !== "pax-pamir") continue;
+    console.log(
+      other === PORTS.app
+        ? "Pax Pamir is already open, in its app. Play there."
+        : "Pax Pamir is already running in a Terminal window.",
+    );
+    if (other === PORTS.browser && !inApp) show();
+    process.exit(1);
+  }
+}
+
 const app = createApp({
   dir: home,
   address: () => address,
+  opening: () => opening,
   visitorHeader: "cf-connecting-ip",
 });
 async function stop() {
@@ -133,38 +202,24 @@ async function stop() {
 }
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, stop);
 
-const local = `http://localhost:${port}/`;
-const show = () => {
+function show() {
   if (mac && !process.env.NO_BROWSER) spawnSync("open", [local]);
-};
-app.server.on("error", async (error) => {
+}
+app.server.on("error", (error) => {
   if (error.code !== "EADDRINUSE") throw error;
-  const running = await fetch(`${local}api/health`)
-    .then((x) => x.json())
-    .catch(() => null);
-  if (running?.game === "pax-pamir") {
-    console.log("Pax Pamir is already running in another window.");
-    show();
-  } else
-    console.log(
-      `Another program is using port ${port}. Close it and try again.`,
-    );
+  console.log(`Another program is using port ${port}. Close it and try again.`);
   process.exit(1);
 });
 app.server.listen(port, async () => {
   // A sleeping Mac would drop everybody.
   if (mac)
     spawn("caffeinate", ["-i", "-w", String(process.pid)], { stdio: "ignore" });
-  if (!process.argv.includes("--home")) {
+  if (inApp) talkToApp();
+  if (opening) {
     console.log("Opening an address for your friends...");
-    try {
-      await openTunnel();
-    } catch (error) {
-      tunnel?.kill();
-      console.log(`That did not work (${error.message}).`);
-    }
-  }
-  if (!address && wifi()) address = `http://${wifi()}:${port}`;
+    await new Promise((settled) => keepAddress(settled));
+  } else address = nearby();
+  if (inApp) return;
   console.log(`
 Pax Pamir is running.
 
@@ -178,3 +233,65 @@ let them back in with Menu, Players, New link.
 `);
   show();
 });
+
+/**
+ * The Mac app runs this program and reads its output. Plain lines are for
+ * people. Lines with an @ are news for the app: @ready <address>,
+ * @guests yes|no, and @browser <what a browser held>. The app writes "browser"
+ * to ask for the last one, and closes the pipe when it goes away.
+ */
+function talkToApp() {
+  console.log(`@ready ${local}`);
+  process.stdin.on("end", stop).on("error", stop);
+  process.stdin.on("data", (text) => {
+    if (String(text).includes("browser")) askBrowser();
+  });
+
+  let seen = -Infinity;
+  let before = "no";
+  app.server.on("request", ({ headers, socket }) => {
+    const here = /^(::1|(::ffff:)?127\.)/.test(socket.remoteAddress ?? "");
+    if (headers["cf-connecting-ip"] || !here) seen = Date.now();
+  });
+  // An open table asks for news at least every 25 seconds.
+  setInterval(() => {
+    const now = Date.now() - seen < 40_000 ? "yes" : "no";
+    if (now !== before) console.log(`@guests ${(before = now)}`);
+  }, 2000);
+}
+
+let asking = null;
+/**
+ * A browser keeps its seats, saved game and lesson to itself, for the address
+ * it played at. So this opens that address again, and the page hands them over.
+ */
+function askBrowser() {
+  const origin = `http://localhost:${PORTS.browser}`;
+  const open = () => spawnSync("open", [`${origin}/web/#hand-over`]);
+  if (asking) return open();
+  asking = createServer(async (request, response) => {
+    // Any website can send requests here. Only our own page may be heard.
+    if (request.headers.host !== new URL(origin).host)
+      return response.writeHead(403).end();
+    if (request.url !== "/hand-over")
+      return app.server.emit("request", request, response);
+    if (request.method !== "POST" || request.headers.origin !== origin)
+      return response.writeHead(403).end();
+    let text = "";
+    for await (const part of request.setEncoding("utf8")) {
+      text += part;
+      if (text.length > 5e6) return response.writeHead(413).end();
+    }
+    try {
+      console.log(`@browser ${JSON.stringify(JSON.parse(text))}`);
+    } catch {
+      return response.writeHead(400).end();
+    }
+    response.writeHead(204).end();
+  });
+  asking.on("error", () => {
+    asking = null;
+    console.log(`@browser busy`);
+  });
+  asking.listen(PORTS.browser, "localhost", open);
+}

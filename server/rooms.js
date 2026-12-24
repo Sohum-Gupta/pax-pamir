@@ -74,7 +74,7 @@ function cleanOptions(input = {}) {
 
 export function openRooms(
   store,
-  { botDelay = 900, address = () => null } = {},
+  { botDelay = 900, address = () => null, opening = () => false } = {},
 ) {
   const waiting = new Map(); // table id -> Set of functions to call on a change
   const present = new Map(); // table id -> Map of key hash to { lines, timer }
@@ -140,6 +140,7 @@ export function openRooms(
       revision: room.revision,
       stamp: stamp(room.id),
       address: address(),
+      opening: opening(), // the address is on its way
       status: room.status,
       me: p,
       host: p === 0,
@@ -645,6 +646,10 @@ export function openRooms(
       } finally {
         depart();
       }
+    },
+    /** Shows everybody the table again, for when the address changed. */
+    refresh() {
+      for (const id of [...waiting.keys()]) tell({ id });
     },
     close() {
       clearInterval(heartbeat);

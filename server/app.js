@@ -129,6 +129,7 @@ export function createApp({
   });
   return {
     server,
+    refresh: rooms.refresh,
     close() {
       clearInterval(sweep);
       rooms.close();
