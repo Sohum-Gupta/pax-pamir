@@ -2,7 +2,7 @@
 // choices. Rules live in ../game; nothing here decides one. A game is either
 // `session`, played on this device, or `room`, an online table whose server
 // runs the game and sends this seat's view after every change.
-import { CARDS, title } from "../game/data.js";
+import { CARDS, REGIONS, SUITS, title } from "../game/data.js";
 import { DEFAULT_OPTIONS, actorOf, createGame } from "../game/engine.js";
 import {
   canTravel,
@@ -1048,6 +1048,26 @@ async function send(action, input = {}) {
   }
 }
 
+const ICONS = [
+  ...["tax", "gift", "build", "move", "battle", "betray"].flatMap((act) =>
+    SUITS.map((suit) => `icons/act_${act}_${suit}.webp`),
+  ),
+  ...REGIONS.map((name) => `icons/region_${name}.webp`),
+  ...["army", "road", "spy", "tribe", "leverage"].map(
+    (name) => `icons/${name}.webp`,
+  ),
+  ...SUITS.map((suit) => `pieces/suit_${suit}.svg`),
+  "pieces/favored_suit_marker.svg",
+];
+/** Fetches pictures while people gather, so that nothing holds up the start. */
+function unpack() {
+  const big = ["board", "market", "back"].map((name) => `${name}.webp`);
+  for (const name of [...ICONS, ...big]) {
+    const img = new Image();
+    img.fetchPriority = "low";
+    img.src = `art/${name}`;
+  }
+}
 let knownAddress = null; // where friends reached the host's computer
 /** Takes up an update from the server. */
 function arrive(next) {
@@ -1086,8 +1106,10 @@ function arrive(next) {
     if (room.status === "lobby") return location.reload();
     toast("A newer version of the game is out. Reload the page to get it.");
   }
-  if (room.status === "lobby")
+  if (room.status === "lobby") {
+    if (!old) unpack();
     return cover(lobbyHTML(room, invitation()), "lobby");
+  }
   hearChat(old);
   if (room.status === "lesson") return arriveLesson(old);
   if (lesson) {

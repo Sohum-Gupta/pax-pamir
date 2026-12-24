@@ -51,8 +51,8 @@ export async function api(path, { key, body } = {}) {
   const marked = body && { once: newKey(), ...body };
   for (let i = 0; ; i++) {
     try {
-      // Most answers take a moment. A silent line is given up on soon.
-      const signal = patience(i ? 10_000 : 5000);
+      // Most answers take a moment. Pictures can hold one up on a slow line.
+      const signal = patience(i ? 10_000 : 8000);
       return await once(path, { key, body: marked, signal });
     } catch (error) {
       if (error.status || i === TRIES.length) throw error;
