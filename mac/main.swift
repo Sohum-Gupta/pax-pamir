@@ -276,6 +276,9 @@ final class App: NSObject, NSApplicationDelegate {
   private func makeWindow() {
     let settings = WKWebViewConfiguration()
     settings.mediaTypesRequiringUserActionForPlayback = []
+    #if CHECK
+      settings.websiteDataStore = .nonPersistent()
+    #endif
     web = WKWebView(frame: .zero, configuration: settings)
     web.navigationDelegate = self
     web.uiDelegate = self
@@ -301,7 +304,8 @@ final class App: NSObject, NSApplicationDelegate {
       styleMask: [.titled, .closable, .miniaturizable, .resizable],
       backing: .buffered, defer: false)
     window.title = "Pax Pamir"
-    window.minSize = NSSize(width: 760, height: 560)
+    // Narrower, the page changes to its layout for phones and tablets.
+    window.minSize = NSSize(width: 1000, height: 600)
     window.appearance = NSAppearance(named: .darkAqua)
     window.titlebarAppearsTransparent = true
     window.backgroundColor = tileBlue

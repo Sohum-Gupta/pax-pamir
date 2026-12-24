@@ -1,6 +1,6 @@
 // Only in the app that `mac/build.sh --check` makes: opens a table as a person
 // would, prints what it found, saves pictures of the page, and quits. It keeps
-// its own storage, and needs its own PORT and DATA_DIR (see build.sh).
+// nothing it stores, and needs its own PORT and DATA_DIR (see build.sh).
 #if CHECK
   import AppKit
   import WebKit
@@ -56,12 +56,17 @@
           try await Task.sleep(nanoseconds: 100_000_000)
         }
         print("open after \(Date().timeIntervalSince(start)) s")
+        // Without a title bar, a tiling window manager leaves its size alone.
+        app.window.styleMask = .borderless
+        app.window.setFrame(NSRect(x: 100, y: 80, width: 1440, height: 900), display: true)
         try await Task.sleep(nanoseconds: 1_000_000_000)
         try await shot("start")
         for step in ["table", "game"] {
           let found = try await app.web.callAsyncJavaScript(
             steps, arguments: ["step": step], contentWorld: .page)
           print("\(step): \(found ?? "nothing")")
+          // Panels fade in.
+          try await Task.sleep(nanoseconds: 800_000_000)
           try await shot(step)
         }
         end("PASSED", 0)

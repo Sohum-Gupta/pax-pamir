@@ -1499,6 +1499,8 @@ td:last-child {
 }
 .seat.open {
   justify-content: space-between;
+}
+.seat.open > span {
   color: var(--soft);
 }
 .tick {
