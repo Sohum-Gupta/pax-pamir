@@ -4,15 +4,17 @@ A fan-made digital version of Pax Pamir: Second Edition, to play at home with
 friends. Non-commercial, and not affiliated with or endorsed by the publisher.
 See [CREDITS.md](CREDITS.md) for the designers, sources and licenses.
 
-The rules engine is here: 2 to 5 players, all 100 court cards and all 16
-events. The table you play on comes next.
+The table is playable: 2 to 5 players on one device, with the computer filling
+empty seats. All 100 court cards and all 16 events work. Playing from separate
+devices comes next. Computer players only make random legal moves.
 
 ```sh
+npm start                 # the table, at http://localhost:3000
 npm test                  # every card, every ruling, random full games
 npm run simulate -- 100   # 100 random games for each player count
 ```
 
-It needs Node 22 or newer and has no dependencies.
+It needs Node 22 or newer, a current browser, and has no dependencies.
 
 ## Using the engine
 
@@ -41,6 +43,21 @@ A client only ever sends back the `id` of a choice it was offered. Send clients
 | `game/history.js`    | Undo, redo and saving                                    |
 | `game/invariants.js` | Checks after every move that nothing appears or vanishes |
 | `data/cards.json`    | Card data, and the checks each card must pass            |
+
+## The table
+
+`web/` is plain HTML, CSS and JavaScript with no build step. It shows only what
+`viewFor` allows for the seat on screen.
+
+| File             | What it does                                                     |
+| ---------------- | ---------------------------------------------------------------- |
+| `web/app.js`     | The game loop, the prompt, computer seats and dialogs            |
+| `web/targets.js` | Matches each choice from the engine to something to click        |
+| `web/board.js`   | The map and its pieces                                           |
+| `web/panels.js`  | Rivals, coalitions, market, court and hand                       |
+| `web/crops.js`   | Where the figure starts on each card, for the small tiles        |
+| `web/shapes.js`  | Click areas of the regions and borders                           |
+| `web/art/`       | Board, cards and pieces, under CC BY-NC-SA 4.0 (see the credits) |
 
 ## Options
 
