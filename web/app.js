@@ -190,13 +190,12 @@ function paint() {
   $("#dial").innerHTML = dialHTML(view);
   $("#court").innerHTML = courtHTML(view, ui);
   $("#hand").innerHTML = handHTML(view, ui);
-  $("#hand").classList.toggle("many", view.players[seat].handCount > 3);
-  // How closely the cards of the shelf have to lie, see style.css.
+  // How many cards have to share the room of the shelf, see style.css.
   const { court, hand } = view.players[seat];
-  $("#shelf").style.setProperty(
-    "--laps",
-    Math.max(1, court.length - 1 + Math.max(0, (hand?.length ?? 0) - 1)),
-  );
+  const fan = Math.max(0, (hand?.length ?? 0) - 1);
+  const shelf = $("#shelf").style;
+  shelf.setProperty("--fan", Math.max(1, fan));
+  shelf.setProperty("--laps", Math.max(1, court.length - 1 + fan));
   if (lesson) {
     const choices = mine
       ? buttons.map((c) => choiceButton(c, view)).join("") +
@@ -261,7 +260,9 @@ function ask(decision, targets) {
     return decision.choices.length === 1
       ? "<b>That was your turn.</b> End it when you are ready."
       : esc(decision.title);
-  const title = esc(decision.title).replace(/([^.?!])$/, "$1.");
+  const title = esc(decision.title)
+    .replace(/ offers 0 of the (.+) owed/, " asks you to waive the $1 owed")
+    .replace(/([^.?!])$/, "$1.");
   const how =
     decision.type === "loyalty"
       ? "You score when it dominates. You can switch later."
@@ -323,6 +324,8 @@ function choiceButton(c, view) {
     label = `${actionIcon(c.action, c.card)}${esc(c.label.split(": ").at(-1))}`;
     if (c.action === "gift") label += ` <small>from ${c.cost}</small>`;
   }
+  if (c.place?.startsWith("gift:"))
+    label = `Take your ${c.place.slice(5)}-rupee gift`;
   if (c.coalition)
     label = `<img src="art/pieces/${EMBLEM[c.coalition]}.svg" alt="">${label}`;
   if (c.suit)
