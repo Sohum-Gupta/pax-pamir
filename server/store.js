@@ -91,6 +91,15 @@ export function createStore(db, { cached = 200 } = {}) {
         text,
         Date.now(),
       ),
+    /** Keeps messages with their writers when a seat goes and others move up. */
+    unseat(id, seat) {
+      db.run("UPDATE chat SET seat = -1 WHERE room = ? AND seat = ?", id, seat);
+      db.run(
+        "UPDATE chat SET seat = seat - 1 WHERE room = ? AND seat > ?",
+        id,
+        seat,
+      );
+    },
     chat: (id, count = 80) =>
       db
         .all(

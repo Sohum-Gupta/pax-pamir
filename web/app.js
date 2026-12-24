@@ -597,6 +597,7 @@ function sheet(html, { then = null, close = "Close", extra = "" } = {}) {
   placeAsks();
 }
 $("#sheet").addEventListener("close", () => {
+  if ($("#sheet").open) return; // another one is open already
   const next = afterSheet;
   afterSheet = null;
   placeAsks();
@@ -907,6 +908,9 @@ const showHash = (hash) =>
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname);
 
 function leave() {
+  // A window about the old table must not lie over what comes next.
+  afterSheet = null;
+  $("#sheet").close();
   door?.leave();
   door = null;
   line?.stop();
@@ -944,7 +948,7 @@ function showLine() {
   draw(el, `<span>${text}</span>${more}`);
 }
 /** Sits down at a table this browser has the key for. */
-function sit(id, key) {
+function sit(id, key, invite = null) {
   leave();
   // A browser that stores nothing keeps the seat in the page's address.
   const kept = mySeats()[id]?.key === key;
@@ -962,6 +966,7 @@ function sit(id, key) {
     },
     onGone(why, status) {
       if (status === 403) keepSeat(id, null);
+      if (status === 403 && invite) return visit(id, invite);
       showHash("");
       startScreen();
       toast(why, { bad: true });
@@ -1191,16 +1196,17 @@ setInterval(keepScreenOn, 5000);
 
 function hearChat(old) {
   const last = room.chat.at(-1)?.id ?? 0;
-  if (!old?.view) readChat = last;
+  const before = old && old.status !== "lobby";
+  if (!before) readChat = last;
   const open = !$("#chat").hidden;
   const fresh = room.chat.filter((m) => m.id > readChat && m.seat !== room.me);
   if (open || !fresh.length) readChat = last;
-  if (old?.view && last !== (old.chat.at(-1)?.id ?? 0)) {
+  if (before && last !== (old.chat.at(-1)?.id ?? 0)) {
     if (open) drawChat();
     else {
       const { seat: from, text } = room.chat.at(-1);
-      if (from !== room.me) toast(`${room.seats[from].name}: ${text}`);
-      if (!replay) render();
+      if (from !== room.me) toast(`${room.seats[from]?.name}: ${text}`);
+      if (!replay && old.status === room.status) render();
     }
   }
 }
@@ -1324,24 +1330,26 @@ function route() {
     keepSeat(id, { key: secret });
     return sit(id, secret);
   }
-  if (kept) return sit(id, kept.key);
-  if (what === "join" && secret) {
-    leave();
-    $("#app").hidden = true;
-    door = openDoor({
-      id,
-      invite: secret,
-      name: remembered(),
-      show: cover,
-      enter(key) {
-        keepSeat(id, { key, invite: secret });
-        sit(id, key);
-      },
-    });
-    return;
-  }
+  const invite = what === "join" ? secret : null;
+  if (kept) return sit(id, kept.key, invite);
+  if (invite) return visit(id, invite);
   showHash("");
   startScreen();
+}
+/** Stands at the door of a table with its invitation. */
+function visit(id, invite) {
+  leave();
+  $("#app").hidden = true;
+  door = openDoor({
+    id,
+    invite,
+    name: remembered(),
+    show: cover,
+    enter(key) {
+      keepSeat(id, { key, invite });
+      sit(id, key);
+    },
+  });
 }
 
 // ---------------------------------------------------------------- Input

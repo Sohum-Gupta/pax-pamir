@@ -1,6 +1,6 @@
 // Online tables over real HTTP, on a server that is restarted along the way.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -367,7 +367,21 @@ test("a seat lost before the game is found again, not doubled", async () => {
   // Undo has nothing to take back in a lesson, and a seat can still go.
   await t.act(0, "learn");
   assert.equal((await t.act(0, "undo", { move: 0 })).code, 409);
-  assert.equal((await t.act(0, "remove", { seat: 1 })).seats.length, 1);
+  // What people said stays theirs.
+  const dee = await call(`rooms/${t.id}/join`, {
+    body: { invite, name: "Dee" },
+  });
+  for (const [who, text] of [
+    [key, "from Cy"],
+    [dee.key, "from Dee"],
+  ])
+    await call(`rooms/${t.id}/chat`, { key: who, body: { text } });
+  const left = await t.act(0, "remove", { seat: 1 });
+  assert.equal(left.seats.length, 2);
+  assert.deepEqual(
+    left.chat.map((m) => left.seats[m.seat]?.name),
+    [undefined, "Dee"],
+  );
 });
 
 test("a lesson goes on when the one it waited for leaves", async () => {
@@ -401,6 +415,29 @@ test("a lesson goes on when the one it waited for leaves", async () => {
   await ana;
   await app.close();
   await open();
+});
+
+test("odd addresses are refused and do not stop the server", async () => {
+  for (const path of ["a".repeat(3000), "%", "%00", "app.js/x", "nothing"])
+    assert.equal((await fetch(`${base}/web/${path}`)).status, 404);
+  assert.equal((await fetch(`${base}/web`)).status, 200);
+});
+
+test("a download that is broken off leaves no file open", async () => {
+  const files = () => readdirSync("/dev/fd").length;
+  const song = readdirSync(new URL("../web/sound/", import.meta.url)).find(
+    (name) => name.endsWith(".mp3"),
+  );
+  const start = files();
+  for (let i = 0; i < 20; i++) {
+    const stop = new AbortController();
+    const answer = await fetch(`${base}/web/sound/${song}`, {
+      signal: stop.signal,
+    });
+    await answer.body.getReader().read();
+    stop.abort();
+  }
+  await until(files, (now) => now < start + 10);
 });
 
 test("somebody else runs the table while the host is long gone", async () => {
