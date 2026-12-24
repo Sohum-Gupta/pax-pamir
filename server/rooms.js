@@ -10,6 +10,7 @@ import {
   advance as study,
   back,
   lessonStep,
+  lessonView,
   newLesson,
   retry,
 } from "../game/lesson.js";
@@ -35,7 +36,6 @@ import {
 const SEATS = 5;
 const BOT_NAMES = ["Maya", "Tom", "Leila", "Omar", "Zara"];
 const LONGEST_POLL = 10_000; // short, so that a dead line is soon noticed
-const AWAY_AFTER = 5000;
 const ASK_LASTS = 10_000; // somebody at the door asks again every few seconds
 const HEARTBEAT = 10_000;
 const NAP = 3 * HEARTBEAT; // a longer silence means the computer was asleep
@@ -86,6 +86,7 @@ export function openRooms(
     address = () => null,
     opening = () => false, // whether the address is still on its way
     build = null, // which version of the page belongs to this server
+    awayAfter = 5000, // without a line for this long, somebody counts as away
     hostAway = 60_000, // after this long, somebody else can run the table
     alwaysOn = false, // whether clocks run on while this program does not
     wakeAt = null, // told when the server next has something to do by itself
@@ -210,6 +211,8 @@ export function openRooms(
     const now = people.filter((p) => here.includes(p));
     return now.length ? now : people;
   }
+  const allReady = (room, ready = room.lesson.ready) =>
+    ready.length > 0 && pupils(room).every((p) => ready.includes(p));
   /** Who has the controls: people take turns, a chapter each. */
   function hands(room) {
     const people = room.seats.flatMap((x, p) => (x.bot ? [] : [p]));
@@ -242,8 +245,11 @@ export function openRooms(
         const room = store.load(id);
         if (room && seatOf(room, keyHash) === 0) left.set(id, Date.now());
         tell({ id });
+        // The lesson does not wait for somebody who left.
+        if (room?.status === "lesson" && list.size && allReady(room))
+          turnTo(room, (x) => study(x));
         setTimeout(() => tell({ id }), hostAway + 50).unref?.();
-      }, AWAY_AFTER);
+      }, awayAfter);
       entry.timer.unref?.();
     };
   }
@@ -377,9 +383,10 @@ export function openRooms(
   const LESSON = {
     // Done with reading. The lesson waits for everybody who is here.
     next(room, p) {
+      if (lessonView(room.lesson).act)
+        throw new Refusal(409, "This step needs a move first.");
       const ready = [...new Set([...room.lesson.ready, p])];
-      if (pupils(room).every((q) => ready.includes(q)))
-        return turnTo(room, (x) => study(x));
+      if (allReady(room, ready)) return turnTo(room, (x) => study(x));
       return change(room, (r) => {
         r.lesson.ready = ready;
       });
@@ -409,8 +416,7 @@ export function openRooms(
     },
   };
   const travelBy = (travel) => (room, p, input) => {
-    if (room.status === "lobby")
-      throw new Refusal(409, "The game has not started.");
+    if (!room.session) throw new Refusal(409, "The game has not started.");
     if (input.move !== room.session.revision)
       throw new Refusal(409, "The table changed just now. Look again.");
     const { clock } = room;
@@ -503,6 +509,10 @@ export function openRooms(
       if (!Number.isInteger(seat) || seat < 1 || seat >= room.seats.length)
         throw new Refusal(400, "Choose another player's seat.");
       if (seat !== p) onlyHost(room, p);
+      // Whoever is at the door keeps asking for the same seat.
+      for (const [keyHash, who] of doors.get(room.id) ?? [])
+        if (who.seat === seat) doors.get(room.id).delete(keyHash);
+        else if (who.seat > seat) who.seat--;
       return change(room, (r) => {
         r.seats.splice(seat, 1);
         if (r.lesson) r.lesson.ready = [];
@@ -703,15 +713,20 @@ export function openRooms(
      * Asks to be let back into a seat. The browser repeats this until it hears
      * "in" or "no", and stops being shown to the others when it does not.
      */
-    ask(id, { invite, seat, key: wanted }) {
+    ask(id, { invite, seat, name, key: wanted }) {
       const room = invited(id, invite);
       const keyHash = hash(keyFrom(wanted));
       if (seatOf(room, keyHash) >= 0) return { answer: "in" };
-      if (room.status === "lobby" || !room.seats[seat] || room.seats[seat].bot)
+      if (!room.seats[seat] || room.seats[seat].bot)
         throw new Refusal(409, "Nobody can be let into that seat.");
       if (!doors.has(id)) doors.set(id, new Map());
       const door = doors.get(id);
       const known = door.get(keyHash);
+      if (!known && name !== undefined && name !== room.seats[seat].name)
+        throw new Refusal(
+          409,
+          "The seats have changed. Go back and look again.",
+        );
       if (!known && door.size >= SEATS)
         throw new Refusal(429, "Too many people are asking. Wait a minute.");
       const who = known ?? { id: token(6), seat, refused: false };

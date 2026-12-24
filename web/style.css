@@ -1931,6 +1931,11 @@ summary {
   transform: translateX(-50%);
   width: min(520px, calc(100vw - 24px));
 }
+#sheet > #asks {
+  position: static;
+  width: auto;
+  transform: none;
+}
 #asks > div {
   margin-bottom: 8px;
   padding: 14px 16px;

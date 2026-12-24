@@ -81,10 +81,18 @@ export function chaptersHTML(lesson, room) {
     ).join("")}</ol>`;
 }
 
-export const finishedHTML = (room) =>
-  room
-    ? `<h2>That was the lesson</h2><p>Now play your first game. A coach explains each new thing when it happens, and every player can turn their own coach off in the menu. A first game may well take two hours. You can stop at any time and pick it up later.</p><div class="acts">${room.host ? btn("deal", "Deal our first game", "go") : "<p>The host deals the first game.</p>"}</div>`
-    : `<h2>That was the lesson</h2><p>Now play a real game. A coach explains each new thing when it happens.</p><div class="acts">${btn("lesson:practice", "Play a coached game", "go")}</div>`;
+export function finishedHTML(room) {
+  if (!room)
+    return `<h2>That was the lesson</h2><p>Now play a real game. A coach explains each new thing when it happens.</p><div class="acts">${btn("lesson:practice", "Play a coached game", "go")}</div>`;
+  const away = room.seats
+    .map((x, p) =>
+      x.bot || x.here
+        ? ""
+        : `<div class="seat">${chipOf(p)}<b>${esc(x.name)}</b><span class="note">Away</span>${room.host && p ? btn(`remove:${p}`, "Play without them") : ""}</div>`,
+    )
+    .join("");
+  return `<h2>That was the lesson</h2><p>Now play your first game. A coach explains each new thing when it happens, and every player can turn their own coach off in the menu. A first game may well take two hours. You can stop at any time and pick it up later.</p><div class="acts" id="first-game">${room.host ? btn("deal", "Deal our first game", "go") : "<p>The host deals the first game.</p>"}</div>${away && `<h3>Not here now</h3><p>They get a seat in the game all the same.</p>${away}`}`;
+}
 
 /** Lights up what a step talks about. Keys are tried as targets first. */
 export function pointAt(list = []) {
