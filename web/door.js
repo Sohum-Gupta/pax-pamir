@@ -11,22 +11,27 @@ const page = (html) => `<h1>Pax Pamir</h1>${html}`;
 
 const seatHTML = (x, p) =>
   `<div class="seat">${chip(p)}<b>${esc(x.name)}</b><span class="note">${x.here ? "Here" : "Away"}</span>${btn(`claim:${p}`, "That is me", x.here ? "" : "go")}</div>`;
-/** The seats of people who are not connected, before the game. */
-function awayHTML({ seats }) {
-  const away = seats
-    .map((x, p) => (x.bot || x.here ? "" : seatHTML(x, p)))
+/** Seats that may be the visitor's own, before the game. */
+function mineHTML({ seats }, all = false) {
+  const list = seats
+    .map((x, p) => (x.bot || (x.here && !all) ? "" : seatHTML(x, p)))
     .join("");
-  return away && `<h2>Did you have a seat already?</h2>${away}`;
+  return list && `<h2>Did you have a seat already?</h2>${list}`;
 }
 
 const joinHTML = (door, name) =>
   page(`<form id="join"><p>You are invited to a table. What should the others call you?</p>
   <div class="seat"><input id="myname" aria-label="Your name" maxlength="14" required autocomplete="nickname" value="${esc(name)}"></div>
-  <p id="oops" role="alert"></p><div class="acts"><button class="btn go">Take a seat</button>${btn("home", "Back")}</div></form>${awayHTML(door)}`);
+  <p id="oops" role="alert"></p><div class="acts"><button class="btn go">Take a seat</button>${btn("home", "Back")}</div></form>${mineHTML(door)}`);
 
+/** Somebody chose the name of seat `p`, often because it is theirs. */
+const takenHTML = ({ seats }, p) =>
+  page(
+    `<p><b>${esc(seats[p].name)}</b> already has a seat here. Is that you, from before? Then somebody at the table lets you back in.</p>${seatHTML(seats[p], p)}<div class="acts">${btn("knock", "Choose another name")}${btn("home", "Back")}</div>`,
+  );
 const fullHTML = (door) =>
   page(
-    `<p>This table is full. The host can make room by removing a seat.</p>${awayHTML(door)}<div class="acts">${btn("knock", "Look again", "go")}${btn("home", "Back")}</div>`,
+    `<p>This table is full. The host can make room by removing a seat.</p>${mineHTML(door, true)}<div class="acts">${btn("knock", "Look again", "go")}${btn("home", "Back")}</div>`,
   );
 const startedHTML = ({ seats }) =>
   page(
@@ -98,7 +103,12 @@ export function openDoor({ id, invite, name, show, enter }) {
         const now = await api(`rooms/${id}/door`, { body: { invite } }).catch(
           () => null,
         );
-        if (now && !now.open && here) return show(seatsHTML((door = now)));
+        if (!here) return;
+        if (now && !now.open) return show(seatsHTML((door = now)));
+        const p = now?.seats.findIndex(
+          (x) => !x.bot && x.name.toLowerCase() === called.toLowerCase(),
+        );
+        if (p >= 0) return show(takenHTML((door = now), p));
         throw error;
       }
       if (here) enter(key);
