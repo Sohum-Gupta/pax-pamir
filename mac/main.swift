@@ -326,7 +326,9 @@ final class App: NSObject, NSApplicationDelegate {
       stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
     ])
     window.center()
-    window.setFrameAutosaveName("table")
+    #if !CHECK
+      window.setFrameAutosaveName("table")
+    #endif
     window.makeKeyAndOrderFront(nil)
 
     // The page changes its title when it is your turn and you look elsewhere.

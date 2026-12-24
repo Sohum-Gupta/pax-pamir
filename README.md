@@ -53,7 +53,15 @@ made with `git clone` updates itself at every start.
 On other systems, install Node.js and `cloudflared` and run
 `node scripts/play.js`. With `--home` it stays on your own Wi-Fi.
 
-**On Railway or another host, always on:** deploy this folder; the `Dockerfile`
+**On Cloudflare, always on and free:** the free plan of Cloudflare Workers needs
+no card and never sends a bill: at a daily limit the game would stop until
+midnight UTC. In the Cloudflare dashboard, open Workers & Pages, create an
+application from this GitHub repository, and keep the suggested settings. Every
+change to `main` is then published by itself. Without GitHub, run
+`npx wrangler login` and `npx wrangler deploy` here. `npm run test:cloud` tries
+it all on this computer.
+
+**On any host that runs containers:** deploy this folder; the `Dockerfile`
 is found by itself. From a copy without GitHub, use `railway init` and
 `railway up`.
 
@@ -75,10 +83,12 @@ saved file does hold every hand and the deck, so keep it private.
 
 | File              | What it does                                                 |
 | ----------------- | ------------------------------------------------------------ |
-| `server/app.js`   | The web server and its JSON API                              |
+| `server/app.js`   | The web server for a computer                                |
 | `server/rooms.js` | Seats, moves, computer seats and what the host may do        |
+| `server/api.js`   | The JSON API, shared by every kind of host                   |
+| `cloud/worker.js` | The game on Cloudflare                                       |
 | `server/clock.js` | Turn limits, time banks and running out of time              |
-| `server/store.js` | Saved tables, chat and replays, in one SQLite file           |
+| `server/store.js` | Saved tables, chat and replays, in SQLite                    |
 | `scripts/play.js` | Hosts from this computer, with a public address              |
 | `web/net.js`      | The browser's live connection, and the seats it holds        |
 | `web/online.js`   | Lobby, clock, chat, replay and players screens               |
