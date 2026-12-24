@@ -1,7 +1,8 @@
 // How good a position is, as the strong computer player sees it. Each seat gets a
 // score from the facts below, and the scores together give everybody's chance to
 // win. The weights were learned from the results of thousands of games that
-// quick computer players played against each other: see scripts/train.js.
+// computer players played against each other: see scripts/train.js. Only `court`
+// was raised by hand, so that cards get played instead of kept.
 import { CARDS, COALITIONS, REGIONS } from "./data.js";
 import {
   checkNow,
@@ -35,7 +36,7 @@ export const WEIGHTS = {
   purse: 0.1124,
   savings: 0.0827,
   riches: 0.0308,
-  court: -0.103,
+  court: 0.05,
   political: 0.0525,
   intelligence: 0.0537,
   economic: 0.0202,
@@ -61,7 +62,6 @@ export const WEIGHTS = {
   betray: 0.0164,
   battle: 0.1253,
 };
-const FACTS = Object.keys(WEIGHTS);
 
 /** What the weights are for: one object of numbers for each seat. */
 export function facts(s) {
@@ -135,11 +135,11 @@ export function facts(s) {
       const { suit, rank, actions } = CARDS[id];
       f[suit] += rank;
       for (const action of actions) f[action] = 1;
+      if (hostageBribe(s, p, id)) f.hostages++;
       if (isFavored(s, p, id)) {
         f.favored++;
         if (actions.length) f.bonusActions++;
       }
-      if (hostageBribe(s, p, id)) f.hostages++;
     }
     for (const id of pl.hand) {
       const { rank, patriot } = CARDS[id];
@@ -160,9 +160,11 @@ export function judge(s, p) {
     const { winners } = s.result;
     return winners.includes(p) ? 10 * Math.log(1 / winners.length) : -100;
   }
+  // Both lists are in the order in which facts() writes them down.
+  const weights = Object.values(WEIGHTS);
   const scores = facts(s).map((f) => {
     let score = 0;
-    for (const fact of FACTS) score += WEIGHTS[fact] * f[fact];
+    Object.values(f).forEach((x, i) => (score += weights[i] * x));
     return score;
   });
   let all = 0;

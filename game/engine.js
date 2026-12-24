@@ -64,6 +64,7 @@ import {
   playBribe,
   politicalIn,
   priceOf,
+  putPiece,
   seatsFrom,
   slotOf,
   tallyOf,
@@ -255,7 +256,7 @@ function copy(s) {
     unused: [...s.unused],
     lasting: [...s.lasting],
     leveraged: [...s.leveraged],
-    tally: null,
+    tally: s.tally?.slice() ?? tallyOf(s),
     asked: null,
     turn,
     pending: [...s.pending],
@@ -273,15 +274,12 @@ function pump(s) {
       task.run(s, t);
       continue;
     }
-    // Counting the pieces once pays off for the question, which reads only.
-    s.tally = tallyOf(s);
     const asked = task.ask(s, t);
     const { choices, auto } = asked;
     if (choices.length > 1 || (choices.length && !auto)) {
       s.asked = asked;
       return;
     }
-    s.tally = null;
     s.pending.shift();
     if (choices.length) task.choose(s, t, choices[0]);
   }
@@ -354,7 +352,7 @@ function changeLoyalty(s, p, loyalty) {
     loyalty,
   });
   for (const id of inPlay(s, cylinders(p)))
-    if (s.pieces[id].startsWith("gift:")) s.pieces[id] = "supply";
+    if (s.pieces[id].startsWith("gift:")) putPiece(s, id, "supply");
   s.discard.push(...pl.prizes.splice(0));
   push(
     s,
@@ -457,7 +455,7 @@ function putDown(s, t, owner, choice) {
     (x) => s.pieces[x] === (t.from ?? "supply"),
   );
   const from = s.pieces[id];
-  s.pieces[id] = choice.place;
+  putPiece(s, id, choice.place);
   if (!s.turn.placed.includes(id)) s.turn.placed.push(id);
   log(
     s,
@@ -816,7 +814,7 @@ const TASKS = {
         (x) => s.pieces[x] === (t.from ?? "supply"),
       );
       const from = s.pieces[id];
-      s.pieces[id] = c.place;
+      putPiece(s, id, c.place);
       if (!s.turn.placed.includes(id)) s.turn.placed.push(id);
       log(s, `${name(s, t.p)} buys the ${t.gift}-rupee gift.`, {
         p: t.p,
@@ -896,7 +894,7 @@ const TASKS = {
     choose(s, t, c) {
       if (c.id === "done") return;
       const piece = piecesAt(s, c.owner, c.from)[0];
-      s.pieces[piece] = c.to;
+      putPiece(s, piece, c.to);
       log(
         s,
         `${name(s, t.p)} moves ${c.kind === "army" ? "an army" : `a ${c.kind}`} from ${spot(c.from)} to ${spot(c.to)}.`,
@@ -991,7 +989,7 @@ const TASKS = {
     choose(s, t, c) {
       if (c.id !== "done") {
         const piece = piecesAt(s, c.owner, c.place)[0];
-        s.pieces[piece] = "supply";
+        putPiece(s, piece, "supply");
         log(
           s,
           `${name(s, t.p)} removes ${COALITIONS.includes(c.owner) ? `${c.owner === "afghan" ? "an" : "a"} ${ownerName(s, c.owner)}` : `${ownerName(s, c.owner)}'s`} ${kindAt(c.owner, c.place)} from ${spot(c.place)}.`,
@@ -1041,11 +1039,11 @@ const TASKS = {
       s.discard.push(card);
       log(s, `${cardName(card)} leaves ${name(s, p)}'s court.`, { p, card });
       for (const id of Object.keys(s.pieces))
-        if (s.pieces[id] === `card:${card}`) s.pieces[id] = "supply";
+        if (s.pieces[id] === `card:${card}`) putPiece(s, id, "supply");
       const { suit, region } = CARDS[card];
       if (suit === "political" && !politicalIn(s, p, region).length) {
         const tribes = piecesAt(s, cylinders(p), region);
-        for (const id of tribes) s.pieces[id] = "supply";
+        for (const id of tribes) putPiece(s, id, "supply");
         if (tribes.length)
           log(s, `${name(s, p)} is overthrown in ${title(region)}.`, {
             p,
@@ -1090,7 +1088,7 @@ const TASKS = {
     }),
     choose(s, { p }, { card }) {
       if (!card) return;
-      s.pieces[piecesAt(s, cylinders(p), "supply")[0]] = `card:${card}`;
+      putPiece(s, piecesAt(s, cylinders(p), "supply")[0], `card:${card}`);
       log(s, `${name(s, p)}'s spy finds a Safe House on ${cardName(card)}.`, {
         p,
         card,
@@ -1241,7 +1239,7 @@ const TASKS = {
         tribesIn(s, p, region),
       );
       for (const id of Object.keys(s.pieces))
-        if (s.pieces[id] === region) s.pieces[id] = "supply";
+        if (s.pieces[id] === region) putPiece(s, id, "supply");
       log(s, `All tribes and armies leave ${title(region)}.`, { region });
       push(s, ...affected.map((p) => ({ type: "overthrown", p, region })));
     },
@@ -1347,7 +1345,7 @@ const TASKS = {
       );
       if (coalition)
         for (const id of Object.keys(s.pieces))
-          if (COALITIONS.includes(ownerOf(id))) s.pieces[id] = "supply";
+          if (COALITIONS.includes(ownerOf(id))) putPiece(s, id, "supply");
       const vp = s.players.map((pl) => pl.vp).sort((a, b) => b - a);
       if (final || vp[0] - vp[1] >= 4)
         return endGame(s, final ? "final-check" : "lead");

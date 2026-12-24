@@ -36,8 +36,8 @@ const PIECES = Object.fromEntries([
 ]);
 export const piecesAt = (s, owner, place) =>
   PIECES[owner].filter((id) => s.pieces[id] === place);
-// A finished count of all pieces, one row per owner. Only the engine attaches
-// one to a state, as `s.tally`, and only while nothing changes.
+// A count of all pieces, one row per owner. The engine keeps one in `s.tally`
+// while it works on a state, so there every piece has to move with `putPiece`.
 const PLACES = [
   "supply",
   ...REGIONS,
@@ -57,6 +57,16 @@ export function tallyOf(s) {
     for (const id of ROWS[i][1])
       tally[i * PLACES.length + COLUMN.get(s.pieces[id])]++;
   return tally;
+}
+const ROW_OF = new Map(
+  ROWS.flatMap(([owner, pieces]) => pieces.map((id) => [id, ROW[owner]])),
+);
+export function putPiece(s, id, place) {
+  if (s.tally) {
+    s.tally[ROW_OF.get(id) + COLUMN.get(s.pieces[id])]--;
+    s.tally[ROW_OF.get(id) + COLUMN.get(place)]++;
+  }
+  s.pieces[id] = place;
 }
 export function countAt(s, owner, place) {
   if (s.tally) return s.tally[ROW[owner] + COLUMN.get(place)];
@@ -149,31 +159,46 @@ export function marketSlots(s) {
 }
 export const slotOf = (s, card) =>
   marketSlots(s).find((slot) => slot.card === card);
-export function priceOf(s, p, card) {
-  if (
-    has(s, p, "freeInMarket") &&
-    hooks(s, p, "freeInMarket").some(
-      (h) => !CARDS[card].event && h.value(CARDS[card]),
-    )
-  )
-    return 0;
-  return slotOf(s, card).col * (s.favored === "military" ? 2 : 1);
+const factor = (s) => (s.favored === "military" ? 2 : 1);
+const isFree = (s, p, card) =>
+  !CARDS[card].event &&
+  has(s, p, "freeInMarket") &&
+  hooks(s, p, "freeInMarket").some((h) => h.value(CARDS[card]));
+export const priceOf = (s, p, card) =>
+  isFree(s, p, card) ? 0 : slotOf(s, card).col * factor(s);
+export function buyable(s, p) {
+  const { rupees } = s.players[p];
+  const out = [];
+  for (const row of s.market)
+    row.forEach(({ card }, col) => {
+      if (!card || card === PUBLIC_WITHDRAWAL || s.turn.paid.includes(card))
+        return;
+      if (col * factor(s) <= rupees || isFree(s, p, card)) out.push(card);
+    });
+  return out;
 }
-export const buyable = (s, p) =>
-  marketSlots(s)
-    .filter(
-      ({ card }) =>
-        card &&
-        card !== PUBLIC_WITHDRAWAL &&
-        !s.turn.paid.includes(card) &&
-        priceOf(s, p, card) <= s.players[p].rupees,
-    )
-    .map(({ card }) => card);
 /** Checks not yet resolved, in the market or still in the deck. */
-export const checksLeft = (s) =>
-  [...s.deck, ...marketSlots(s).map((x) => x.card)].filter(
-    (id) => CARDS[id]?.check,
-  ).length;
+export function checksLeft(s) {
+  let n = 0;
+  for (const id of s.deck) if (CARDS[id].check) n++;
+  for (const row of s.market)
+    for (const { card } of row) if (CARDS[card]?.check) n++;
+  return n;
+}
+
+/** Whether a card has left the market since it was last filled. */
+export const hasBought = (s) =>
+  s.phase === "over" || s.market.some((row) => row.some((slot) => !slot.card));
+/**
+ * Players can tax each other for ever while the market stands still. This tells
+ * the computer players how much to long for a change: from two rounds without a
+ * purchase on, more every turn.
+ */
+export function restless(s) {
+  const from = s.log.findLastIndex((e) => e.price !== undefined);
+  const turns = s.log.slice(from + 1).filter((e) => e.start).length;
+  return Math.max(0, turns - 2 * s.players.length);
+}
 
 // ---- Bribes
 /** The bribe for playing `card`, or null. */

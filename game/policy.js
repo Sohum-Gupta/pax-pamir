@@ -12,9 +12,11 @@ import {
   courtLimit,
   cylinders,
   handLimit,
+  hasBought,
   influence,
   countInPlay,
   marketSlots,
+  restless,
   stars,
 } from "./state.js";
 
@@ -143,6 +145,7 @@ const backedOut = (before, after) =>
 
 /** The first choice of the best line of actions this turn. */
 function plan(start, p, rng) {
+  const hurry = restless(start);
   let best = { value: outlook(start, p), first: "end" };
   let lines = [{ s: start, extra: 0, first: null }];
   for (let depth = 0; depth < DEPTH && lines.length; depth++) {
@@ -158,7 +161,8 @@ function plan(start, p, rng) {
           line.extra -
           0.1 +
           (c.id.startsWith("buy:") ? appeal(line.s, p, c.card) : 0);
-        const value = outlook(s, p) + extra + rng() * 0.1;
+        const urge = hasBought(s) ? hurry : 0;
+        const value = outlook(s, p) + extra + urge + rng() * 0.1;
         const first = line.first ?? c.id;
         if (value > best.value) best = { value, first };
         const open =
@@ -201,7 +205,7 @@ export function pickMove(s, rng = Math.random, level = "hard") {
       const after = finish(preview(s, p, c.id), p, judge);
       if (d.type === "main" && backedOut(s, after)) continue;
       value = judge(after, p);
-      if (c.id.startsWith("buy:")) value += appeal(s, p, c.card);
+      if (c.id.startsWith("buy:")) value += appeal(s, p, c.card) + restless(s);
       // Starting an action that goes nowhere only spends it.
       if (d.type === "main") value -= 0.25;
     }
