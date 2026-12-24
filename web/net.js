@@ -34,6 +34,7 @@ async function once(path, { key, body, signal }) {
       },
       body: body && JSON.stringify(body),
       signal,
+      priority: "high", // before pictures and sounds
     });
     data = await response.json();
   } catch {

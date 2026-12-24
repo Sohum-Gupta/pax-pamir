@@ -78,13 +78,20 @@ function wake() {
   limit.release.value = 0.15;
   out.connect(limit).connect(audio.destination);
   level();
-  for (const name of EFFECTS)
-    fetch(url(name))
-      .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
-      .then((data) => audio.decodeAudioData(data))
-      .then((buffer) => buffers.set(name, buffer))
-      .catch(() => {}); // it plays from an audio element instead
+  gather();
   music();
+}
+/** One at a time: on a slow line the game's own requests must not wait. */
+async function gather() {
+  for (const name of EFFECTS)
+    try {
+      const answer = await fetch(url(name), { priority: "low" });
+      if (!answer.ok) continue;
+      const data = await answer.arrayBuffer();
+      buffers.set(name, await audio.decodeAudioData(data));
+    } catch {
+      // It plays from an audio element instead.
+    }
 }
 // The tests load this file outside a browser.
 const page = globalThis.document;
