@@ -107,7 +107,8 @@ export function createGame(names, options = {}, seed = Date.now() >>> 0) {
   if (!Array.isArray(names) || names.length < 2 || names.length > 5)
     throw new RuleError("Pax Pamir needs 2 to 5 players.");
   for (const key of Object.keys(options))
-    if (!(key in DEFAULT_OPTIONS)) throw new RuleError(`Unknown option: ${key}`);
+    if (!(key in DEFAULT_OPTIONS))
+      throw new RuleError(`Unknown option: ${key}`);
   const s = {
     version: SAVE_VERSION,
     options: { ...DEFAULT_OPTIONS, ...options },
@@ -143,7 +144,8 @@ export function createGame(names, options = {}, seed = Date.now() >>> 0) {
   if (!["rulebook", "online"].includes(s.options.spyTrack))
     throw new RuleError(`Unknown spy track: ${s.options.spyTrack}`);
   for (const c of COALITIONS)
-    for (let i = 0; i < BLOCKS_PER_COALITION; i++) s.pieces[`${c}-${i}`] = "supply";
+    for (let i = 0; i < BLOCKS_PER_COALITION; i++)
+      s.pieces[`${c}-${i}`] = "supply";
   names.forEach((_, p) => {
     for (let i = 0; i < CYLINDERS_PER_PLAYER; i++)
       s.pieces[`${cylinders(p)}-${i}`] = "supply";
@@ -183,10 +185,16 @@ const freshTurn = (p) => ({
 /** What seat `p` may do now: `{ actor, type, title, choices }`. */
 export function decision(s, p) {
   const actor = actorOf(s);
-  if (actor === null) return { actor, type: "over", title: "The game is over.", choices: [] };
+  if (actor === null)
+    return { actor, type: "over", title: "The game is over.", choices: [] };
   const t = s.pending[0];
   if (actor !== p)
-    return { actor, type: t.type, title: `Waiting for ${s.players[actor].name}.`, choices: [] };
+    return {
+      actor,
+      type: t.type,
+      title: `Waiting for ${s.players[actor].name}.`,
+      choices: [],
+    };
   const { title: text, choices, ...rest } = TASKS[t.type].ask(s, t);
   delete rest.auto;
   return { actor, type: t.type, title: text, choices, ...rest };
@@ -198,7 +206,9 @@ export function transition(state, p, choiceId) {
     throw new RuleError("This game was saved by a different version.");
   if (state.phase === "over") throw new RuleError("The game is over.");
   if (actorOf(state) !== p) throw new RuleError("It is not your decision.");
-  const s = structuredClone(state);
+  // Log entries never change, so the copy can share them.
+  const s = structuredClone({ ...state, log: [] });
+  s.log = [...state.log];
   const choice = decision(s, p).choices.find((c) => c.id === choiceId);
   if (!choice) throw new RuleError("That choice is not available.");
   s.commit = null;
@@ -288,7 +298,10 @@ function changeLoyalty(s, p, loyalty) {
   const pl = s.players[p];
   if (pl.loyalty === loyalty) return;
   pl.loyalty = loyalty;
-  log(s, `${name(s, p)} is now loyal to the ${title(loyalty)} coalition.`, { p, loyalty });
+  log(s, `${name(s, p)} is now loyal to the ${title(loyalty)} coalition.`, {
+    p,
+    loyalty,
+  });
   for (const id of inPlay(s, cylinders(p)))
     if (s.pieces[id].startsWith("gift:")) s.pieces[id] = "supply";
   s.discard.push(...pl.prizes.splice(0));
@@ -326,7 +339,8 @@ const ACTION_LABELS = {
 /** The least an action costs `p`, or null when it could do nothing. */
 function actionCost(s, p, action) {
   const pl = s.players[p];
-  const afford = (cost, possible) => (possible && pl.rupees >= cost ? cost : null);
+  const afford = (cost, possible) =>
+    possible && pl.rupees >= cost ? cost : null;
   if (action === "tax")
     return afford(
       0,
@@ -339,7 +353,10 @@ function actionCost(s, p, action) {
       openGifts(s, p).length && placeable(s, cylinders(p)).length,
     );
   if (action === "build")
-    return afford(2, buildPlaces(s, p).length && placeable(s, pl.loyalty).length);
+    return afford(
+      2,
+      buildPlaces(s, p).length && placeable(s, pl.loyalty).length,
+    );
   if (action === "move") return afford(0, moveOptions(s, p).length);
   if (action === "betray") return afford(2, betrayable(s, p).length);
   return afford(0, battleSites(s, p).length);
@@ -385,18 +402,23 @@ function putDown(s, t, owner, choice) {
     push(s, { ...t, from: choice.place });
     return false;
   }
-  const id = placeable(s, owner).find((x) => s.pieces[x] === (t.from ?? "supply"));
+  const id = placeable(s, owner).find(
+    (x) => s.pieces[x] === (t.from ?? "supply"),
+  );
   const from = s.pieces[id];
   s.pieces[id] = choice.place;
   if (!s.turn.placed.includes(id)) s.turn.placed.push(id);
   log(
     s,
     `${name(s, t.p)} places ${ownerName(s, owner)} ${kindAt(owner, choice.place)} on ${spot(choice.place)}${
-      from === "supply" || from.startsWith("gift:") ? "" : `, taken from ${spot(from)}`
+      from === "supply" || from.startsWith("gift:")
+        ? ""
+        : `, taken from ${spot(from)}`
     }.`,
     { p: t.p, piece: id, from, to: choice.place },
   );
-  if (owner === cylinders(t.p) && REGIONS.includes(from)) checkTribes(s, t.p, from);
+  if (owner === cylinders(t.p) && REGIONS.includes(from))
+    checkTribes(s, t.p, from);
   return true;
 }
 const kindAt = (owner, place) =>
@@ -410,7 +432,9 @@ const kindAt = (owner, place) =>
 
 const courtCardsIn = (s, region) =>
   s.players.flatMap((pl) =>
-    pl.court.filter((id) => CARDS[id].region === region).map((id) => `card:${id}`),
+    pl.court
+      .filter((id) => CARDS[id].region === region)
+      .map((id) => `card:${id}`),
   );
 
 // ---------------------------------------------------------------- Tasks
@@ -420,14 +444,22 @@ const TASKS = {
   loyalty: {
     ask: () => ({
       title: "Choose your first loyalty.",
-      choices: COALITIONS.map((c) => ({ id: `loyalty:${c}`, label: title(c), coalition: c })),
+      choices: COALITIONS.map((c) => ({
+        id: `loyalty:${c}`,
+        label: title(c),
+        coalition: c,
+      })),
     }),
     choose(s, t, { coalition }) {
       s.players[t.p].loyalty = coalition;
-      log(s, `${name(s, t.p)} starts loyal to the ${title(coalition)} coalition.`, {
-        p: t.p,
-        loyalty: coalition,
-      });
+      log(
+        s,
+        `${name(s, t.p)} starts loyal to the ${title(coalition)} coalition.`,
+        {
+          p: t.p,
+          loyalty: coalition,
+        },
+      );
     },
   },
 
@@ -494,7 +526,11 @@ const TASKS = {
     choose(s, t, c) {
       const { p } = t;
       if (c.id === "end") {
-        log(s, `${name(s, p)} ends the turn${s.turn.actions === 2 ? " without using an action" : ""}.`, { p });
+        log(
+          s,
+          `${name(s, p)} ends the turn${s.turn.actions === 2 ? " without using an action" : ""}.`,
+          { p },
+        );
         push(
           s,
           { type: "trimCourt", p },
@@ -532,7 +568,11 @@ const TASKS = {
       const spare = s.players[t.p].rupees - t.reserve;
       const choices = [];
       if (spare >= t.amount)
-        choices.push({ id: "pay", label: `Pay ${rupees(t.amount)}`, amount: t.amount });
+        choices.push({
+          id: "pay",
+          label: `Pay ${rupees(t.amount)}`,
+          amount: t.amount,
+        });
       if (active(s, "courtly-manners", t.p))
         choices.push({ id: "skip", label: "Courtly Manners: pay nothing" });
       const least = (s.turn.refused[bribeKey(t)] ?? -1) + 1;
@@ -571,7 +611,10 @@ const TASKS = {
     ask: (s, { offer, bribe }) => ({
       title: `${name(s, bribe.p)} offers ${offer} of the ${rupees(bribe.amount)} owed to ${bribe.action ? `${bribe.action} with` : "play"} ${cardName(bribe.card)}.`,
       choices: [
-        { id: "accept", label: offer ? `Accept ${rupees(offer)}` : "Waive the bribe" },
+        {
+          id: "accept",
+          label: offer ? `Accept ${rupees(offer)}` : "Waive the bribe",
+        },
         { id: "refuse", label: "Refuse" },
       ],
       card: bribe.card,
@@ -598,7 +641,12 @@ const TASKS = {
       log(s, `${name(s, p)} plays ${cardName(card)}.`, { p, card, side });
       push(
         s,
-        ...CARDS[card].impactIcons.map((icon) => ({ type: "impact", p, card, icon })),
+        ...CARDS[card].impactIcons.map((icon) => ({
+          type: "impact",
+          p,
+          card,
+          icon,
+        })),
       );
       if (CARDS[card].patriot) changeLoyalty(s, p, CARDS[card].patriot);
     },
@@ -612,7 +660,8 @@ const TASKS = {
         s.leveraged.push(card);
         log(s, `${name(s, p)} takes 2 rupees in leverage.`, { p, card });
       } else if (icon.startsWith("favored-")) setFavored(s, icon.slice(8));
-      else push(s, { type: "place", p, kind: icon, region: CARDS[card].region });
+      else
+        push(s, { type: "place", p, kind: icon, region: CARDS[card].region });
     },
   },
   place: {
@@ -637,11 +686,15 @@ const TASKS = {
       s.turn.used.push(card);
       const bonus = isFavored(s, p, card);
       if (!bonus) s.turn.actions--;
-      log(s, `${name(s, p)} uses ${cardName(card)} to ${action}${bonus ? " (bonus action)" : ""}.`, {
-        p,
-        card,
-        action,
-      });
+      log(
+        s,
+        `${name(s, p)} uses ${cardName(card)} to ${action}${bonus ? " (bonus action)" : ""}.`,
+        {
+          p,
+          card,
+          action,
+        },
+      );
       const { rank } = CARDS[card];
       push(s, { type: action, p, left: rank });
     },
@@ -650,7 +703,11 @@ const TASKS = {
     ask(s, { p, left }) {
       const market = marketSlots(s)
         .filter((x) => x.card && x.rupees)
-        .map(({ card }) => ({ id: `tax:card:${card}`, label: `From ${cardName(card)}`, card }));
+        .map(({ card }) => ({
+          id: `tax:card:${card}`,
+          label: `From ${cardName(card)}`,
+          card,
+        }));
       const players = s.players.flatMap((_, q) =>
         taxable(s, p, q)
           ? [{ id: `tax:player:${q}`, label: `From ${name(s, q)}`, player: q }]
@@ -670,29 +727,50 @@ const TASKS = {
         s.market[row][col].rupees--;
       } else s.players[c.player].rupees--;
       s.players[t.p].rupees++;
-      log(s, `${name(s, t.p)} taxes ${c.card ? cardName(c.card) : name(s, c.player)}.`, { p: t.p });
+      log(
+        s,
+        `${name(s, t.p)} taxes ${c.card ? cardName(c.card) : name(s, c.player)}.`,
+        { p: t.p },
+      );
       push(s, { ...t, left: t.left - 1 });
     },
   },
   gift: {
     ask(s, t) {
-      if (t.gift) return askPlacement(s, t, cylinders(t.p), [`gift:${t.gift}`], "Give a gift");
+      if (t.gift)
+        return askPlacement(
+          s,
+          t,
+          cylinders(t.p),
+          [`gift:${t.gift}`],
+          "Give a gift",
+        );
       return {
         title: "Choose a gift to buy.",
         choices: openGifts(s, t.p)
           .filter((g) => g <= s.players[t.p].rupees)
-          .map((g) => ({ id: `gift:${g}`, label: rupees(g), gift: g, cost: g })),
+          .map((g) => ({
+            id: `gift:${g}`,
+            label: rupees(g),
+            gift: g,
+            cost: g,
+          })),
       };
     },
     choose(s, t, c) {
       if (c.gift) return push(s, { ...t, gift: c.gift });
       if (c.id.startsWith("take:")) return push(s, { ...t, from: c.place });
       payAction(s, t.p, t.gift);
-      const id = placeable(s, cylinders(t.p)).find((x) => s.pieces[x] === (t.from ?? "supply"));
+      const id = placeable(s, cylinders(t.p)).find(
+        (x) => s.pieces[x] === (t.from ?? "supply"),
+      );
       const from = s.pieces[id];
       s.pieces[id] = c.place;
       s.turn.placed.push(id);
-      log(s, `${name(s, t.p)} buys the ${t.gift}-rupee gift.`, { p: t.p, piece: id });
+      log(s, `${name(s, t.p)} buys the ${t.gift}-rupee gift.`, {
+        p: t.p,
+        piece: id,
+      });
       if (REGIONS.includes(from)) checkTribes(s, t.p, from);
     },
   },
@@ -706,7 +784,9 @@ const TASKS = {
         t,
         s.players[p].loyalty,
         more ? buildPlaces(s, p) : [],
-        credit ? "Build another block for free" : `Build a block for 2 rupees (${3 - units} left)`,
+        credit
+          ? "Build another block for free"
+          : `Build a block for 2 rupees (${3 - units} left)`,
       );
       return {
         title: ask.title,
@@ -718,7 +798,8 @@ const TASKS = {
     choose(s, t, c) {
       const { p, units = 0, credit = 0 } = t;
       if (c.id === "done") {
-        if (units) push(s, ...hooks(s, p, "afterBuild").flatMap((h) => h.value(p)));
+        if (units)
+          push(s, ...hooks(s, p, "afterBuild").flatMap((h) => h.value(p)));
         return;
       }
       if (c.id.startsWith("take:")) return push(s, { ...t, from: c.place });
@@ -765,19 +846,24 @@ const TASKS = {
       if (c.id === "done") return;
       const piece = piecesAt(s, c.owner, c.from)[0];
       s.pieces[piece] = c.to;
-      log(s, `${name(s, t.p)} moves ${c.kind === "army" ? "an army" : `a ${c.kind}`} from ${spot(c.from)} to ${spot(c.to)}.`, {
-        p: t.p,
-        piece,
-        from: c.from,
-        to: c.to,
-      });
+      log(
+        s,
+        `${name(s, t.p)} moves ${c.kind === "army" ? "an army" : `a ${c.kind}`} from ${spot(c.from)} to ${spot(c.to)}.`,
+        {
+          p: t.p,
+          piece,
+          from: c.from,
+          to: c.to,
+        },
+      );
       push(s, { ...t, left: t.left - 1 });
       if (c.kind === "tribe") checkTribes(s, t.p, c.from);
     },
   },
   betray: {
     ask: (s, { p }) => ({
-      title: "Betray: pay 2 rupees and discard a court card where you have a spy.",
+      title:
+        "Betray: pay 2 rupees and discard a court card where you have a spy.",
       choices: betrayable(s, p).map((card) => ({
         id: `betray:${card}`,
         label: `${cardName(card)} (${name(s, courtOwner(s, card))})`,
@@ -797,7 +883,11 @@ const TASKS = {
         title: `Take ${cardName(card)} as a prize${change ? ` and become loyal to the ${title(prize)} coalition` : ""}?`,
         choices: prize
           ? [
-              { id: "accept", label: `Take the ${title(prize)} prize`, changesLoyalty: change },
+              {
+                id: "accept",
+                label: `Take the ${title(prize)} prize`,
+                changesLoyalty: change,
+              },
               { id: "refuse", label: "Leave it" },
             ]
           : [],
@@ -851,12 +941,20 @@ const TASKS = {
       if (c.id !== "done") {
         const piece = piecesAt(s, c.owner, c.place)[0];
         s.pieces[piece] = "supply";
-        log(s, `${name(s, t.p)} removes ${ownerName(s, c.owner)} ${kindAt(c.owner, c.place)} from ${spot(c.place)}.`, {
-          p: t.p,
-          piece,
-          from: c.place,
+        log(
+          s,
+          `${name(s, t.p)} removes ${ownerName(s, c.owner)} ${kindAt(c.owner, c.place)} from ${spot(c.place)}.`,
+          {
+            p: t.p,
+            piece,
+            from: c.place,
+          },
+        );
+        return push(s, {
+          ...t,
+          left: t.left - 1,
+          removed: [...t.removed, c.owner],
         });
-        return push(s, { ...t, left: t.left - 1, removed: [...t.removed, c.owner] });
       }
       const order = seatsFrom(s, t.p);
       if (isCard(t.site))
@@ -864,7 +962,9 @@ const TASKS = {
           s,
           ...order.flatMap((q) =>
             t.removed
-              .filter((owner) => owner === cylinders(q) && has(s, q, "safeHouse"))
+              .filter(
+                (owner) => owner === cylinders(q) && has(s, q, "safeHouse"),
+              )
               .map(() => ({ type: "safeHouse", p: q })),
           ),
         );
@@ -896,7 +996,10 @@ const TASKS = {
         const tribes = piecesAt(s, cylinders(p), region);
         for (const id of tribes) s.pieces[id] = "supply";
         if (tribes.length)
-          log(s, `${name(s, p)} is overthrown in ${title(region)}.`, { p, region });
+          log(s, `${name(s, p)} is overthrown in ${title(region)}.`, {
+            p,
+            region,
+          });
       }
       if (removeFrom(s.leveraged, card)) {
         const paid = Math.min(2, s.players[p].rupees);
@@ -937,7 +1040,10 @@ const TASKS = {
     choose(s, { p }, { card }) {
       if (!card) return;
       s.pieces[piecesAt(s, cylinders(p), "supply")[0]] = `card:${card}`;
-      log(s, `${name(s, p)}'s spy finds a Safe House on ${cardName(card)}.`, { p, card });
+      log(s, `${name(s, p)}'s spy finds a Safe House on ${cardName(card)}.`, {
+        p,
+        card,
+      });
     },
   },
   blackmail: {
@@ -954,7 +1060,9 @@ const TASKS = {
       );
       return {
         title: ask.title,
-        choices: ask.choices.length ? [...ask.choices, { id: "decline", label: "Decline" }] : [],
+        choices: ask.choices.length
+          ? [...ask.choices, { id: "decline", label: "Decline" }]
+          : [],
         card: t.card,
       };
     },
@@ -994,7 +1102,9 @@ const TASKS = {
   },
   discardEvents: {
     run(s, t) {
-      const slot = s.market.map((row) => row[0]).find((x) => CARDS[x.card]?.event);
+      const slot = s.market
+        .map((row) => row[0])
+        .find((x) => CARDS[x.card]?.event);
       if (!slot) return;
       const { card } = slot;
       slot.card = null; // its rupees stay on the space
@@ -1007,7 +1117,9 @@ const TASKS = {
     run(s, t) {
       for (const row of s.market) {
         // Rupees on an empty space join whatever card lands there.
-        const cards = row.flatMap((x) => (x.card ? [{ card: x.card, rupees: x.rupees }] : []));
+        const cards = row.flatMap((x) =>
+          x.card ? [{ card: x.card, rupees: x.rupees }] : [],
+        );
         const loose = row.map((x) => (x.card ? 0 : x.rupees));
         row.forEach((slot, col) => {
           slot.card = cards[col]?.card ?? null;
@@ -1024,7 +1136,9 @@ const TASKS = {
           s.commit = "New cards were drawn.";
           const checks = marketSlots(s).filter((x) => CARDS[x.card]?.check);
           if (checks.length < 2) continue;
-          log(s, "Instability! Two Dominance Checks are in the market.", { drawn });
+          log(s, "Instability! Two Dominance Checks are in the market.", {
+            drawn,
+          });
           for (const { row: r, col: c } of checks) {
             s.discard.push(s.market[r][c].card);
             s.market[r][c].card = null;
@@ -1034,7 +1148,9 @@ const TASKS = {
         }
       withdraw(s);
       if (drawn.length)
-        log(s, `Drawn to the market: ${drawn.map(cardName).join(", ")}.`, { drawn });
+        log(s, `Drawn to the market: ${drawn.map(cardName).join(", ")}.`, {
+          drawn,
+        });
     },
   },
 
@@ -1043,14 +1159,19 @@ const TASKS = {
     run(s, { key, card, p, scope }) {
       removeFrom(s.discard, card);
       s.lasting.push({ key, card, p: scope === "all" ? null : p });
-      log(s, `${eventTitle(card, key)} lasts until the next Dominance Check.`, { card });
+      log(s, `${eventTitle(card, key)} lasts until the next Dominance Check.`, {
+        card,
+      });
     },
   },
   favor: { run: (s, { suit }) => setFavored(s, suit) },
   gain: {
     run(s, { p, amount }) {
       gain(s, p, amount);
-      log(s, `${name(s, p)} takes ${rupees(amount)} from the bank.`, { p, amount });
+      log(s, `${name(s, p)} takes ${rupees(amount)} from the bank.`, {
+        p,
+        amount,
+      });
     },
   },
   losePrizes: {
@@ -1061,7 +1182,9 @@ const TASKS = {
   },
   clearRegion: {
     run(s, { region }) {
-      const affected = seatsFrom(s, s.turn.p).filter((p) => tribesIn(s, p, region));
+      const affected = seatsFrom(s, s.turn.p).filter((p) =>
+        tribesIn(s, p, region),
+      );
       for (const id of Object.keys(s.pieces))
         if (s.pieces[id] === region) s.pieces[id] = "supply";
       log(s, `All tribes and armies leave ${title(region)}.`, { region });
@@ -1078,40 +1201,71 @@ const TASKS = {
   rumor: {
     ask: (s, { p }) => ({
       title: "Rumor: choose a player whose patriots will not count.",
-      choices: playerChoices(s, "rumor", s.players.map((_, q) => q).filter((q) => q !== p)),
+      choices: playerChoices(
+        s,
+        "rumor",
+        s.players.map((_, q) => q).filter((q) => q !== p),
+      ),
     }),
     choose(s, { p, card }, { player }) {
       removeFrom(s.discard, card);
       s.lasting.push({ key: "rumor", card, p, target: player });
-      log(s, `Rumor: ${name(s, player)}'s patriots do not count at the next Dominance Check.`, { p, target: player });
+      log(
+        s,
+        `Rumor: ${name(s, player)}'s patriots do not count at the next Dominance Check.`,
+        { p, target: player },
+      );
     },
   },
   swapHands: {
     ask: (s, { p }) => ({
-      title: "Other Persuasive Methods: choose a player to exchange hands with.",
-      choices: playerChoices(s, "swap", s.players.map((_, q) => q).filter((q) => q !== p)),
+      title:
+        "Other Persuasive Methods: choose a player to exchange hands with.",
+      choices: playerChoices(
+        s,
+        "swap",
+        s.players.map((_, q) => q).filter((q) => q !== p),
+      ),
     }),
     choose(s, { p }, { player }) {
       const [a, b] = [s.players[p], s.players[player]];
       [a.hand, b.hand] = [b.hand, a.hand];
       s.commit = "Hands were exchanged.";
-      log(s, `${a.name} and ${b.name} exchange hands (${b.hand.length} for ${a.hand.length} cards).`, { p, target: player });
+      log(
+        s,
+        `${a.name} and ${b.name} exchange hands (${b.hand.length} for ${a.hand.length} cards).`,
+        { p, target: player },
+      );
     },
   },
   pashtunwali: {
     ask: () => ({
       title: "Pashtunwali Values: choose the suit to favor.",
-      choices: SUITS.map((suit) => ({ id: `suit:${suit}`, label: title(suit), suit })),
+      choices: SUITS.map((suit) => ({
+        id: `suit:${suit}`,
+        label: title(suit),
+        suit,
+      })),
     }),
     choose(s, { p, card }, { suit }) {
       setFavored(s, suit);
-      push(s, { type: "lasting", key: "pashtunwali-values", scope: "all", card, p });
+      push(s, {
+        type: "lasting",
+        key: "pashtunwali-values",
+        scope: "all",
+        card,
+        p,
+      });
     },
   },
   rebuke: {
     ask: () => ({
       title: "Rebuke: choose a region to clear of tribes and armies.",
-      choices: REGIONS.map((r) => ({ id: `region:${r}`, label: title(r), region: r })),
+      choices: REGIONS.map((r) => ({
+        id: `region:${r}`,
+        label: title(r),
+        region: r,
+      })),
     }),
     choose: (s, t, { region }) => push(s, { type: "clearRegion", region }),
   },
@@ -1133,7 +1287,9 @@ const TASKS = {
         scores,
         (coalition ? [5, 3, 1] : [3, 1]).map((n) => n * (final ? 2 : 1)),
       );
-      const blocks = Object.fromEntries(COALITIONS.map((c) => [c, inPlay(s, c).length]));
+      const blocks = Object.fromEntries(
+        COALITIONS.map((c) => [c, inPlay(s, c).length]),
+      );
       s.players.forEach((pl, p) => (pl.vp += points[p]));
       log(
         s,
@@ -1146,7 +1302,8 @@ const TASKS = {
         for (const id of Object.keys(s.pieces))
           if (COALITIONS.includes(ownerOf(id))) s.pieces[id] = "supply";
       const vp = s.players.map((pl) => pl.vp).sort((a, b) => b - a);
-      if (final || vp[0] - vp[1] >= 4) return endGame(s, final ? "final-check" : "lead");
+      if (final || vp[0] - vp[1] >= 4)
+        return endGame(s, final ? "final-check" : "lead");
       s.discard.push(...s.lasting.splice(0).map((e) => e.card));
       push(
         s,
@@ -1202,7 +1359,11 @@ function buy(s, p, card) {
 
 /** An event's tasks. They know their card, and the buyer or current player. */
 function eventTasks(s, card, half, p = s.turn.p) {
-  return EVENT_RULES[card][half](p, seatsFrom(s, p)).map((t) => ({ p, ...t, card }));
+  return EVENT_RULES[card][half](p, seatsFrom(s, p)).map((t) => ({
+    p,
+    ...t,
+    card,
+  }));
 }
 function eventTitle(card, key) {
   const { ifDiscarded, ifPurchased } = CARDS[card];
@@ -1218,8 +1379,18 @@ function withdraw(s) {
 }
 
 const discardChoices = (hand, court) => [
-  ...hand.map((card) => ({ id: `discard:${card}`, label: cardName(card), card, from: "hand" })),
-  ...court.map((card) => ({ id: `discard:${card}`, label: cardName(card), card, from: "court" })),
+  ...hand.map((card) => ({
+    id: `discard:${card}`,
+    label: cardName(card),
+    card,
+    from: "hand",
+  })),
+  ...court.map((card) => ({
+    id: `discard:${card}`,
+    label: cardName(card),
+    card,
+    from: "court",
+  })),
 ];
 function discardAny(s, p, { card, from }) {
   if (from === "court") return push(s, { type: "discardCourt", card });
@@ -1235,5 +1406,9 @@ function endGame(s, reason) {
   s.pending = [];
   s.result = { reason, winners: winners(s) };
   const names = s.result.winners.map((p) => name(s, p));
-  log(s, `${names.join(" and ")} ${names.length > 1 ? "share the win" : "wins"}.`, { result: s.result });
+  log(
+    s,
+    `${names.join(" and ")} ${names.length > 1 ? "share the win" : "wins"}.`,
+    { result: s.result },
+  );
 }

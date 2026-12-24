@@ -1,3 +1,4 @@
+<!-- Card text © Wehrlegig Games LLC, CC BY-NC-SA 4.0. See ../CREDITS.md. -->
 # Pax Pamir card list and tests
 
 All 100 court cards and 16 event cards, with the behaviour each one must show. Same content as `cards.json`; rules and rulings are in the spec document.

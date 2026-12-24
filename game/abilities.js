@@ -34,11 +34,17 @@ export const ABILITIES = {
   // Barakzai Sadars: Charismatic Courtiers
   42: { noPlayBribes: true },
   // Giljee Nobles: Blackmail
-  43: { startOfTurn: (p) => [{ type: "blackmail", p, region: "kandahar", card: 43 }] },
+  43: {
+    startOfTurn: (p) => [
+      { type: "blackmail", p, region: "kandahar", card: 43 },
+    ],
+  },
   // Sir John Keane: Indian Supplies
   51: { movesWithoutRoads: true },
   // Herati Bandits: Blackmail
-  54: { startOfTurn: (p) => [{ type: "blackmail", p, region: "herat", card: 54 }] },
+  54: {
+    startOfTurn: (p) => [{ type: "blackmail", p, region: "herat", card: 54 }],
+  },
   // Yar Mohammad Alikozai: Well-Connected
   56: { spyStepsPerMove: 2 },
   // Baluchi Smugglers: Herat Influence

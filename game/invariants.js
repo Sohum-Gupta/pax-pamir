@@ -31,33 +31,54 @@ export function assertInvariants(s) {
 
   // Every piece exists, and is somewhere it is allowed to be.
   const court = players.flatMap((pl) => pl.court);
-  const spots = new Set(["supply", ...REGIONS, ...court.map((id) => `card:${id}`), ...GIFTS.map((g) => `gift:${g}`)]);
+  const spots = new Set([
+    "supply",
+    ...REGIONS,
+    ...court.map((id) => `card:${id}`),
+    ...GIFTS.map((g) => `gift:${g}`),
+  ]);
   const lands = new Set(["supply", ...REGIONS, ...BORDERS]);
   const counts = {};
   for (const [id, place] of Object.entries(s.pieces)) {
     const owner = ownerOf(id);
     counts[owner] = (counts[owner] ?? 0) + 1;
-    if (!(COALITIONS.includes(owner) ? lands : spots).has(place)) fail(`${id} is on ${place}`);
+    if (!(COALITIONS.includes(owner) ? lands : spots).has(place))
+      fail(`${id} is on ${place}`);
   }
   for (const c of COALITIONS)
     if (counts[c] !== BLOCKS_PER_COALITION) fail(`${counts[c]} ${c} blocks`);
   players.forEach((pl, p) => {
-    if (counts[cylinders(p)] !== CYLINDERS_PER_PLAYER) fail(`${counts[cylinders(p)]} cylinders for seat ${p}`);
-    for (const g of GIFTS) if (countAt(s, cylinders(p), `gift:${g}`) > 1) fail(`two cylinders on gift ${g}`);
+    if (counts[cylinders(p)] !== CYLINDERS_PER_PLAYER)
+      fail(`${counts[cylinders(p)]} cylinders for seat ${p}`);
+    for (const g of GIFTS)
+      if (countAt(s, cylinders(p), `gift:${g}`) > 1)
+        fail(`two cylinders on gift ${g}`);
   });
 
   // Rupees held, on the market and removed are the rupees the bank issued.
   const held = players.map((pl) => pl.rupees);
   const market = s.market.flat().map((x) => x.rupees);
-  if ([...held, ...market, s.removed].some((n) => !Number.isInteger(n) || n < 0)) fail("a negative or fractional rupee count");
-  if (sum(held) + sum(market) + s.removed !== s.bank) fail("rupees do not match the bank");
+  if (
+    [...held, ...market, s.removed].some((n) => !Number.isInteger(n) || n < 0)
+  )
+    fail("a negative or fractional rupee count");
+  if (sum(held) + sum(market) + s.removed !== s.bank)
+    fail("rupees do not match the bank");
 
   // Patriots match their owner's loyalty, unless about to be discarded.
-  const leaving = s.pending.filter((t) => t.type === "discardCourt").map((t) => t.card);
+  const leaving = s.pending
+    .filter((t) => t.type === "discardCourt")
+    .map((t) => t.card);
   for (const pl of players)
     for (const id of pl.court)
-      if (CARDS[id].patriot && CARDS[id].patriot !== pl.loyalty && !leaving.includes(id)) fail(`disloyal patriot ${id}`);
-  for (const id of s.leveraged) if (!court.includes(id)) fail(`leverage without card ${id}`);
+      if (
+        CARDS[id].patriot &&
+        CARDS[id].patriot !== pl.loyalty &&
+        !leaving.includes(id)
+      )
+        fail(`disloyal patriot ${id}`);
+  for (const id of s.leveraged)
+    if (!court.includes(id)) fail(`leverage without card ${id}`);
 
   if (s.turn.actions < 0) fail("negative actions");
   if (s.phase !== "over" && !s.pending.length) fail("nobody can act");

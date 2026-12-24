@@ -23,22 +23,25 @@ export const seatsFrom = (s, from) =>
 // Blocks are "afghan-0".."russian-11"; cylinders are "p0-0".."p4-9".
 export const ownerOf = (id) => id.slice(0, id.lastIndexOf("-"));
 export const cylinders = (p) => `p${p}`;
+export function piecesOf(s, owner) {
+  const ids = [];
+  for (let i = 0; `${owner}-${i}` in s.pieces; i++) ids.push(`${owner}-${i}`);
+  return ids;
+}
 export const piecesAt = (s, owner, place) =>
-  Object.keys(s.pieces).filter(
-    (id) => s.pieces[id] === place && ownerOf(id) === owner,
-  );
+  piecesOf(s, owner).filter((id) => s.pieces[id] === place);
 export const countAt = (s, owner, place) => piecesAt(s, owner, place).length;
 export const inPlay = (s, owner) =>
-  Object.keys(s.pieces).filter(
-    (id) => ownerOf(id) === owner && s.pieces[id] !== "supply",
-  );
+  piecesOf(s, owner).filter((id) => s.pieces[id] !== "supply");
 export const spiesOn = (s, p, card) => countAt(s, cylinders(p), `card:${card}`);
 export const tribesIn = (s, p, region) => countAt(s, cylinders(p), region);
 /** Pieces that may be placed: supply first, else anything not placed this turn. */
 export function placeable(s, owner) {
-  const all = Object.keys(s.pieces).filter((id) => ownerOf(id) === owner);
+  const all = piecesOf(s, owner);
   const supply = all.filter((id) => s.pieces[id] === "supply");
-  return supply.length ? supply : all.filter((id) => !s.turn.placed.includes(id));
+  return supply.length
+    ? supply
+    : all.filter((id) => !s.turn.placed.includes(id));
 }
 
 // ---- Courts
@@ -89,7 +92,10 @@ export const rules = (s, p, region) => rulerOf(s, region) === p;
 
 export const buildPlaces = (s, p) => {
   const mine = REGIONS.filter((r) => rules(s, p, r));
-  return [...mine, ...BORDERS.filter((b) => mine.some((r) => bordersOf(r).includes(b)))];
+  return [
+    ...mine,
+    ...BORDERS.filter((b) => mine.some((r) => bordersOf(r).includes(b))),
+  ];
 };
 
 // ---- The market
@@ -101,7 +107,11 @@ export function marketSlots(s) {
 export const slotOf = (s, card) =>
   marketSlots(s).find((slot) => slot.card === card);
 export function priceOf(s, p, card) {
-  if (hooks(s, p, "freeInMarket").some((h) => !CARDS[card].event && h.value(CARDS[card])))
+  if (
+    hooks(s, p, "freeInMarket").some(
+      (h) => !CARDS[card].event && h.value(CARDS[card]),
+    )
+  )
     return 0;
   return slotOf(s, card).col * (s.favored === "military" ? 2 : 1);
 }
@@ -146,7 +156,8 @@ export function taxable(s, p, target) {
   if (p === target) return false;
   const { court, rupees } = s.players[target];
   const reach =
-    has(s, p, "taxesEveryRegion") && (court.length || s.options.claimTaxesEmptyCourts)
+    has(s, p, "taxesEveryRegion") &&
+    (court.length || s.options.claimTaxesEmptyCourts)
       ? true
       : court.some((id) => rules(s, p, CARDS[id].region));
   return reach && rupees > stars(s, target, "economic");
@@ -178,7 +189,10 @@ export function spyTrack(s) {
 export function spyMoves(s, p, card) {
   const track = spyTrack(s);
   const hop = has(s, p, "spiesHopWithinRegion");
-  const steps = Math.max(1, ...hooks(s, p, "spyStepsPerMove").map((h) => h.value));
+  const steps = Math.max(
+    1,
+    ...hooks(s, p, "spyStepsPerMove").map((h) => h.value),
+  );
   const near = (from) => {
     const i = track.indexOf(from);
     return track.filter(
@@ -222,7 +236,10 @@ export const betrayable = (s, p) =>
     pl.court.filter(
       (id) =>
         spiesOn(s, p, id) &&
-        !(CARDS[id].suit === "political" && has(s, owner, "politicalSafeFromBetrayal")),
+        !(
+          CARDS[id].suit === "political" &&
+          has(s, owner, "politicalSafeFromBetrayal")
+        ),
     ),
   );
 
@@ -256,7 +273,11 @@ export function battleTargets(s, p, site) {
           .map((q) => [cylinders(q), site]),
       ];
   return groups
-    .map(([owner, place]) => ({ owner, place, count: countAt(s, owner, place) }))
+    .map(([owner, place]) => ({
+      owner,
+      place,
+      count: countAt(s, owner, place),
+    }))
     .filter((g) => g.count);
 }
 export const battleSites = (s, p) =>
@@ -275,7 +296,12 @@ export function influence(s, p) {
   const patriots = s.lasting.some((e) => e.key === "rumor" && e.target === p)
     ? 0
     : court.filter((id) => CARDS[id].patriot).length;
-  return 1 + patriots + prizes.length + giftWorth * (GIFTS.length - openGifts(s, p).length);
+  return (
+    1 +
+    patriots +
+    prizes.length +
+    giftWorth * (GIFTS.length - openGifts(s, p).length)
+  );
 }
 export function dominantCoalition(s) {
   const lead = active(s, "conflict-fatigue") ? 2 : 4;
@@ -289,7 +315,9 @@ export function dominantCoalition(s) {
 /** Points per seat. `scores` holds null for players who do not take part. */
 export function splitPoints(scores, points) {
   const out = scores.map(() => 0);
-  const ranks = [...new Set(scores.filter((x) => x !== null))].sort((a, b) => b - a);
+  const ranks = [...new Set(scores.filter((x) => x !== null))].sort(
+    (a, b) => b - a,
+  );
   let place = 0;
   for (const rank of ranks) {
     const tied = scores.flatMap((x, p) => (x === rank ? [p] : []));
@@ -302,7 +330,11 @@ export function splitPoints(scores, points) {
   return out;
 }
 export function winners(s) {
-  const keys = s.players.map((pl, p) => [pl.vp, stars(s, p, "military"), pl.rupees]);
+  const keys = s.players.map((pl, p) => [
+    pl.vp,
+    stars(s, p, "military"),
+    pl.rupees,
+  ]);
   const compare = (a, b) => a.reduce((d, x, i) => d || x - b[i], 0);
   const best = [...keys].sort(compare).at(-1);
   return keys.flatMap((k, p) => (compare(k, best) === 0 ? [p] : []));
