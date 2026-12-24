@@ -1,6 +1,6 @@
 // The map: an SVG over the printed board, in the board's own 1280 x 630 units.
 // Pieces keep their element from move to move, so CSS slides them along.
-import { BORDERS, REGIONS, SUITS, title } from "../game/data.js";
+import { BORDERS, REGIONS, SUITS, placeName, title } from "../game/data.js";
 import { BORDER_PATHS, REGION_PATHS } from "./shapes.js";
 
 const SPOT = {
@@ -112,8 +112,20 @@ function layoutPieces(view) {
   return out.sort((a, b) => a.y - b.y);
 }
 
+/** Lets the keyboard reach what can be clicked. */
+function reach(el, can) {
+  if (can) {
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("role", "button");
+  } else {
+    el.removeAttribute("tabindex");
+    el.removeAttribute("role");
+  }
+}
+
 const SVG = "http://www.w3.org/2000/svg";
-export function drawBoard(host, view, colors, targets) {
+/** `fresh` holds the pieces that rivals placed or moved since your last turn. */
+export function drawBoard(host, view, colors, targets, fresh = new Set()) {
   const layer = host.querySelector(".pieces");
   const seen = new Set();
   const spots = layoutPieces(view);
@@ -141,7 +153,12 @@ export function drawBoard(host, view, colors, targets) {
     }
     el.style.transform = `translate(${x}px,${y}px)`;
     if (key) el.dataset.key = key;
-    el.setAttribute("class", `piece${key && targets.has(key) ? " can" : ""}`);
+    const can = key && targets.has(key);
+    el.setAttribute(
+      "class",
+      `piece${can ? " can" : ""}${fresh.has(id) ? " fresh" : ""}`,
+    );
+    reach(el, can);
   }
   for (const el of [...layer.children]) if (!seen.has(el.id)) el.remove();
 
@@ -157,8 +174,12 @@ export function drawBoard(host, view, colors, targets) {
     el.style.setProperty("--tint", p === null ? "none" : `var(--${colors[p]})`);
     el.classList.toggle("ruled", p !== null);
     el.classList.toggle("can", targets.has(el.dataset.key));
+    reach(el, targets.has(el.dataset.key));
     el.innerHTML = `<title>${title(region)}: ${p === null ? "no ruler" : `ruled by ${view.players[p].name}`}</title>`;
   }
-  for (const el of host.querySelectorAll(".border"))
+  for (const el of host.querySelectorAll(".border")) {
     el.classList.toggle("can", targets.has(el.dataset.key));
+    reach(el, targets.has(el.dataset.key));
+    el.innerHTML = `<title>Border ${placeName(el.dataset.key.slice(7))}</title>`;
+  }
 }

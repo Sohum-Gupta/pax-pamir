@@ -1,0 +1,337 @@
+// Plays the real page in a real browser: whole games with real clicks, on a
+// laptop, a tablet and a phone-sized window, then an online table with a reload.
+// It speaks the WebDriver protocol that every browser vendor ships a driver for,
+// so it needs no packages.
+//
+//   npm run test:browser -- chrome|firefox|safari|webkit [games]
+//
+// The driver must be installed: chromedriver, geckodriver, safaridriver, or
+// WebKitWebDriver (WebKitGTK, the closest thing to Safari on Linux). The
+// variables DRIVER and BROWSER give their paths when they are not on the PATH.
+import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+const which = process.argv[2] ?? "chrome";
+const games = Number(process.argv[3] ?? 1);
+const { DRIVER, BROWSER, SHOTS } = process.env;
+const KINDS = {
+  chrome: {
+    driver: "chromedriver",
+    args: (port) => [`--port=${port}`],
+    wants: {
+      browserName: "chrome",
+      "goog:chromeOptions": {
+        args: ["--headless=new", "--no-sandbox"],
+        ...(BROWSER && { binary: BROWSER }),
+      },
+    },
+  },
+  firefox: {
+    driver: "geckodriver",
+    args: (port) => ["--port", `${port}`],
+    wants: {
+      browserName: "firefox",
+      "moz:firefoxOptions": {
+        args: ["-headless"],
+        ...(BROWSER && { binary: BROWSER }),
+      },
+    },
+  },
+  safari: {
+    driver: "safaridriver",
+    args: (port) => ["-p", `${port}`],
+    wants: { browserName: "safari" },
+  },
+  webkit: {
+    driver: "WebKitWebDriver",
+    args: (port) => [`--port=${port}`],
+    wants: {
+      ...(BROWSER && {
+        "webkitgtk:browserOptions": { binary: BROWSER, args: ["--automation"] },
+      }),
+    },
+  },
+};
+const kind = KINDS[which];
+if (!kind) throw new Error(`Unknown browser: ${which}`);
+
+const PORT = 3977;
+const DRIVER_PORT = 4977;
+const home = `http://localhost:${PORT}/`;
+const data = mkdtempSync(join(tmpdir(), "pax-pamir-"));
+const server = spawn(
+  process.execPath,
+  ["--disable-warning=ExperimentalWarning", "server/index.js"],
+  {
+    env: { ...process.env, PORT, DATA_DIR: data },
+    stdio: ["ignore", "ignore", "inherit"],
+  },
+);
+const driver = spawn(DRIVER ?? kind.driver, kind.args(DRIVER_PORT), {
+  stdio: "ignore",
+});
+driver.on("error", (error) => {
+  console.error(`Cannot start the driver: ${error.message}`);
+  server.kill();
+  process.exit(1);
+});
+
+// ---------------------------------------------------------------- WebDriver
+
+let session = "";
+async function call(method, path, body) {
+  const answer = await fetch(`http://127.0.0.1:${DRIVER_PORT}${path}`, {
+    method,
+    ...(method === "POST" && {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    }),
+  });
+  const { value } = await answer.json();
+  if (value?.error)
+    throw Object.assign(new Error(`${value.error}: ${value.message}`), {
+      kind: value.error,
+    });
+  return value;
+}
+const on = (method, path, body) =>
+  call(method, `/session/${session}${path}`, body);
+const run = (script, ...args) => on("POST", "/execute/sync", { script, args });
+const open = (url) => on("POST", "/url", { url });
+async function until(what, script, ms = 15000) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    const value = await run(script);
+    if (value) return value;
+    await sleep(50);
+  }
+  throw new Error(`Waited too long for ${what}`);
+}
+/** Clicks as a person would, so anything lying on top of the spot is caught. */
+async function click(css) {
+  const found = await on("POST", "/element", {
+    using: "css selector",
+    value: css,
+  });
+  await on("POST", `/element/${Object.values(found)[0]}/click`);
+}
+async function shot(name) {
+  if (SHOTS)
+    writeFileSync(
+      join(SHOTS, `${which}-${name}.png`),
+      Buffer.from(await on("GET", "/screenshot"), "base64"),
+    );
+}
+async function start() {
+  for (let i = 0; ; i++)
+    try {
+      await fetch(`${home}api/health`);
+      await call("GET", "/status");
+      break;
+    } catch (error) {
+      if (i > 100) throw error;
+      await sleep(100);
+    }
+  const made = await call("POST", "/session", {
+    capabilities: { alwaysMatch: kind.wants },
+  });
+  session = made.sessionId;
+  return `${made.capabilities.browserName} ${made.capabilities.browserVersion}`;
+}
+
+// ---------------------------------------------------------------- The page
+
+const WATCH = `
+  window.problems = [];
+  addEventListener("error", (e) => problems.push(e.message ?? "a file failed to load"), true);
+  addEventListener("unhandledrejection", (e) => problems.push(String(e.reason)));`;
+
+/** What is wrong with the screen as it stands, as a list of complaints. */
+const INSPECT = `
+  const out = [...(window.problems ?? [])];
+  const shown = (el) => el && el.getClientRects().length > 0;
+  const app = document.querySelector("#app");
+  if (document.documentElement.scrollWidth > innerWidth + 1) out.push("the page is wider than the window");
+  if (!app.hidden) {
+    const dial = document.querySelector("#dial");
+    const mine = [...dial.querySelectorAll(".strip, dl")].filter(shown);
+    if (mine.length !== 1 || !/points/.test(mine[0].innerText)) out.push("your own points are not on screen");
+    const cash = [...dial.querySelectorAll(".strip li:nth-child(n), .cash")].filter(shown);
+    if (!cash.length) out.push("your own rupees are not on screen");
+    for (const css of ["#map svg", "#prompt", "#dominance"]) {
+      const box = document.querySelector(css).getBoundingClientRect();
+      if (box.width < 40 || box.height < 20) out.push(css + " has no room");
+      if (box.bottom > innerHeight + 1 || box.right > innerWidth + 1) out.push(css + " runs off the screen");
+    }
+    for (const b of document.querySelectorAll("#prompt .btn"))
+      if (shown(b) && b.getBoundingClientRect().right > innerWidth) out.push("a button runs off the screen: " + b.innerText);
+  }
+  for (const img of document.images)
+    if (shown(img) && img.complete && !img.naturalWidth) out.push("missing picture " + img.getAttribute("src"));
+  return [...new Set(out)];`;
+
+/** One thing a person could click now, chosen with the number it is given. */
+const NEXT = `
+  const pick = (list) => list[Math.floor(arguments[0] * list.length)];
+  const css = (el) => {
+    el.setAttribute("data-now", "1");
+    return "[data-now]";
+  };
+  for (const el of document.querySelectorAll("[data-now]")) el.removeAttribute("data-now");
+  const clear = (el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return false;
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!top && (el === top || el.contains(top));
+  };
+  const all = (q) => [...document.querySelectorAll(q)].filter(clear);
+  const sheet = document.querySelector("#sheet[open]");
+  if (sheet) {
+    if (/ wins$| share the win$/.test(sheet.querySelector("h2").innerText)) return "over";
+    return css(sheet.querySelector('[data-do="close"]'));
+  }
+  if (document.querySelector("#app").hidden) return "wait";
+  const skip = all('#prompt [data-do="hurry"]');
+  if (skip.length) return arguments[2] ? css(skip[0]) : "wait";
+  const buttons = all('#prompt [data-do^="choose:"]');
+  const ends = (b) => /:(end|done|decline)$/.test(b.dataset.do);
+  const good = buttons.filter((b) => !ends(b));
+  const glow = all("#app .can");
+  const cards = all("#market .stall:not(.off), #hand .card, #court .card:not(:has(.used))");
+  if (glow.length && arguments[1] < 0.9) return css(pick(glow));
+  if (good.length && arguments[1] < 0.9) return css(pick(good));
+  const end = all('#prompt [data-do="sure"]').concat(buttons.filter(ends));
+  if (arguments[1] < 0.6 && cards.length) return css(pick(cards));
+  if (end.length) return css(end[0]);
+  const cancel = all('#prompt [data-do="cancel"]');
+  if (cancel.length) return css(cancel[0]);
+  const tabs = all("#tabs button");
+  return tabs.length ? css(pick(tabs)) : "wait";`;
+
+const failures = [];
+async function inspect(where) {
+  for (const problem of await run(INSPECT)) {
+    if (failures.some((f) => f.includes(problem))) continue;
+    failures.push(`${where}: ${problem}`);
+    await shot(`problem-${failures.length}`);
+  }
+}
+/** Plays until the game is over, or for \`limit\` clicks. */
+async function playOn(where, limit = 3000, local = true) {
+  let clicks = 0;
+  let idle = 0;
+  for (; clicks < limit;) {
+    const next = await run(NEXT, Math.random(), Math.random(), local);
+    if (next === "over") return { clicks, over: true };
+    if (next === "wait") {
+      if (++idle > 600) throw new Error(`${where}: nothing to click`);
+      await sleep(50);
+      continue;
+    }
+    try {
+      await click(next);
+      clicks++;
+      idle = 0;
+    } catch (error) {
+      // The table moved on between looking and clicking.
+      if (
+        !/stale|no such element|intercepted|not interactable/.test(
+          error.kind,
+        ) ||
+        ++idle > 200
+      )
+        throw error;
+    }
+    if (clicks % 5 === 0) await inspect(where);
+    if (clicks === 60) await shot(where.replaceAll(" ", "-"));
+  }
+  return { clicks, over: false };
+}
+
+const SIZES = { laptop: [1440, 900], tablet: [1024, 800], phone: [390, 844] };
+async function size([width, height]) {
+  await on("POST", "/window/rect", { width, height });
+  // The window's frame takes some of that. Ask again for what is missing.
+  const [w, h] = await run("return [innerWidth, innerHeight]");
+  if (w !== width || h !== height)
+    await on("POST", "/window/rect", {
+      width: 2 * width - w,
+      height: 2 * height - h,
+    });
+  return run("return innerWidth + ' x ' + innerHeight");
+}
+
+async function localGame(name) {
+  await open(home);
+  const real = await size(SIZES[name]);
+  await run("localStorage.clear()");
+  await open(home);
+  await until(
+    "the start screen",
+    'return !!document.querySelector("[data-do=local]")',
+  );
+  await run(WATCH);
+  await inspect(`${name} start`);
+  await click("[data-do=local]");
+  await click("#setup .btn.go");
+  const { clicks, over } = await playOn(name);
+  await inspect(`${name} end`);
+  if (!over) failures.push(`${name}: the game did not end in ${clicks} clicks`);
+  console.log(`  ${name} (${real}): a whole game, ${clicks} clicks`);
+}
+
+async function onlineTable() {
+  await size(SIZES.laptop);
+  await open("about:blank");
+  await open(home);
+  await until("the start screen", 'return !!document.querySelector("#myname")');
+  await run('document.querySelector("#myname").value = "Tester"');
+  await click("#host .btn.go");
+  await until("the lobby", 'return !!document.querySelector("[data-do=bot]")');
+  await run(WATCH);
+  await click("[data-do=bot]");
+  await until(
+    "a computer seat",
+    'return !!document.querySelector("[data-do=start]")',
+  );
+  await click("[data-do=start]");
+  await until("the table", 'return !document.querySelector("#app").hidden');
+  const { clicks } = await playOn("online", 40, false);
+  const points =
+    'return document.querySelector("#court").innerText.length + document.querySelectorAll("#court .card").length';
+  const before = await run(points);
+  await on("POST", "/refresh");
+  await until(
+    "the table after a reload",
+    'return !document.querySelector("#app").hidden',
+  );
+  if ((await run(points)) !== before && before > 0)
+    console.log("  (the table moved on during the reload)");
+  await run(WATCH);
+  await playOn("online again", 15, false);
+  console.log(`  online table: ${clicks} clicks, a reload, and on it went`);
+}
+
+let code = 0;
+try {
+  console.log(await start());
+  for (let i = 0; i < games; i++)
+    for (const name of Object.keys(SIZES)) await localGame(name);
+  await onlineTable();
+} catch (error) {
+  failures.push(error.message);
+  await shot("crash").catch(() => {});
+}
+if (failures.length) {
+  console.error(`FAILED\n  ${failures.join("\n  ")}`);
+  code = 1;
+} else console.log("No problems found.");
+if (session) await on("DELETE", "").catch(() => {});
+driver.kill();
+server.kill();
+await sleep(200);
+rmSync(data, { recursive: true, force: true });
+process.exit(code);

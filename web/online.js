@@ -13,6 +13,12 @@ const OPTIONS = [
   ["spyTrack", "Move spies the way Rally the Troops and Board Game Arena do"],
   ["claimTaxesEmptyCourts", "Claim of Ancient Lineage can tax empty courts"],
 ];
+/** The house rules, to tick before a game. */
+export const rulesHTML = (options) =>
+  OPTIONS.map(
+    ([key, label]) =>
+      `<label class="tick"><input type="checkbox" data-option="${key}" ${isOn(options, key) ? "checked" : ""}>${label}</label>`,
+  ).join("");
 const isOn = (options, key) =>
   key === "spyTrack" ? options.spyTrack === "online" : options[key];
 
@@ -45,10 +51,7 @@ export function lobbyHTML(room, link) {
     <h2>Rules</h2>
     ${
       host
-        ? OPTIONS.map(
-            ([key, label]) =>
-              `<label class="tick"><input type="checkbox" data-option="${key}" ${isOn(room.options, key) ? "checked" : ""}>${label}</label>`,
-          ).join("")
+        ? rulesHTML(room.options)
         : `<p>${rules.length ? `${rules.join(". ")}.` : "The standard rules."}</p>`
     }
     <p>Clock: ${clockSummary(room.clock.config)}.</p>

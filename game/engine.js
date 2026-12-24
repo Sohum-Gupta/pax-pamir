@@ -45,16 +45,15 @@ import {
   betrayable,
   buildPlaces,
   buyable,
+  checkNow,
   checksLeft,
   countAt,
   courtLimit,
   courtOwner,
   cylinders,
-  dominantCoalition,
   handLimit,
   hostageBribe,
   inPlay,
-  influence,
   isFavored,
   marketSlots,
   moveOptions,
@@ -67,7 +66,6 @@ import {
   priceOf,
   seatsFrom,
   slotOf,
-  splitPoints,
   taxable,
   tribesIn,
   winners,
@@ -202,6 +200,12 @@ export function decision(s, p) {
 
 /** Applies one offered choice and returns the new state; `state` is untouched. */
 export function transition(state, p, choiceId) {
+  const s = preview(state, p, choiceId);
+  assertInvariants(s);
+  return s;
+}
+/** The same without the safety checks, for a computer player thinking ahead. */
+export function preview(state, p, choiceId) {
   if (state.version !== SAVE_VERSION)
     throw new RuleError("This game was saved by a different version.");
   if (state.phase === "over") throw new RuleError("The game is over.");
@@ -215,7 +219,6 @@ export function transition(state, p, choiceId) {
   const t = s.pending.shift();
   TASKS[t.type].choose(s, t, choice);
   pump(s);
-  assertInvariants(s);
   return s;
 }
 
@@ -1274,18 +1277,10 @@ const TASKS = {
   // Score, clear blocks, test for the end, end lasting events, then abilities.
   dominanceCheck: {
     run(s) {
-      const final = checksLeft(s) === 0;
-      const coalition = dominantCoalition(s);
-      const scores = s.players.map((pl, p) =>
-        !coalition
-          ? inPlay(s, cylinders(p)).length
-          : pl.loyalty === coalition
-            ? influence(s, p)
-            : null,
-      );
-      const points = splitPoints(
-        scores,
-        (coalition ? [5, 3, 1] : [3, 1]).map((n) => n * (final ? 2 : 1)),
+      // The card itself has already left the market.
+      const { final, coalition, scores, points } = checkNow(
+        s,
+        checksLeft(s) === 0,
       );
       const blocks = Object.fromEntries(
         COALITIONS.map((c) => [c, inPlay(s, c).length]),
