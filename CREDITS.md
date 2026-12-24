@@ -15,13 +15,11 @@ The table's pictures:
 - Board, pieces, dials and the market painting come from the
   [Rally the Troops module](https://github.com/tmpillbox/rtt-pax-pamir), cropped
   and resized. The map's click areas in `web/shapes.js` are from there too.
-- The card fronts were rebuilt at 300 dpi with the
-  [Pax Pamir card maker](https://github.com/Matthieuhakim/custom-pax-pamir), from
-  its portraits, backgrounds and icons (cut from the print-and-play files), our
-  card data, and flavor text from the
-  [Board Game Arena version](https://github.com/FransBongers/bga-pax-pamir).
-  Line breaks differ slightly from the printed cards. The pictures on event
-  cards 106 to 116 were enlarged from the Rally the Troops cards.
+- The card fronts are the publisher's own, cut at 300 dpi from the second
+  edition's [print-and-play files](https://wehrlegig.com/pages/resources).
+- The loose icons on the table come from the
+  [Pax Pamir card maker](https://github.com/Matthieuhakim/custom-pax-pamir),
+  which took them from the same files.
 
 The code is our own, under the MIT license in [LICENSE](LICENSE). It was written
 with help from:
