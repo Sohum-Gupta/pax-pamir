@@ -3,6 +3,15 @@
 # Node.js is missing, it gets its own copy, which touches nothing else.
 set -e
 cd "$(dirname "$0")"
+
+# A copy made with git brings itself up to date. Offline, it plays as it is.
+if [ -d .git ] && [ -z "$PAX_PAMIR_UPDATED" ]; then
+  echo "Looking for a newer version..."
+  GIT_TERMINAL_PROMPT=0 git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=10 \
+    pull --ff-only --quiet 2>/dev/null || echo "Playing the version you have."
+  PAX_PAMIR_UPDATED=1 exec "./Play Pax Pamir.command" "$@"
+fi
+
 VERSION=v24.24.0
 KEEP="$HOME/Library/Application Support/Pax Pamir"
 
