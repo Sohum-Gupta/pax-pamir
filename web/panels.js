@@ -73,6 +73,7 @@ const TOOLS = {
   log: ["Log", "M5 6h14M5 12h14M5 18h9"],
   chat: ["Chat", "M4 5h16v11H11l-5 4v-4H4z"],
   back: ["Back", "m14 5-7 7 7 7"],
+  hurry: ["Skip ahead", "m5 6 6 6-6 6M13 6l6 6-6 6"],
   menu: ["Menu", "M4 7h16M4 12h16M4 17h16"],
 };
 export const tool = (what, n = 0, off = false, act = what) => {

@@ -137,11 +137,11 @@ function look() {
 }
 /** What the last move did, in the log's words. */
 function lately() {
-  const told = view.log
-    .slice(since)
-    .filter((l) => !l.drawn && !/ ends the turn\.$|'s turn\.$/.test(l.text))
-    .slice(0, 3);
-  return (told.length ? told : view.log.slice(-1)).map((l) => l.text).join(" ");
+  const worth = (l) => !l.drawn && !/ ends the turn\.$|'s turn\.$/.test(l.text);
+  const told = view.log.slice(since).filter(worth).slice(0, 3);
+  return (told.length ? told : [view.log.findLast(worth)])
+    .map((l) => l?.text ?? "")
+    .join(" ");
 }
 const travel = () =>
   lesson
@@ -207,6 +207,9 @@ function paint() {
   $("#app").classList.toggle("learning", !!lesson);
   // While something on the table has to be picked, the rest steps back.
   $("#app").classList.toggle("aim", mine && !main && targets.size > 0);
+  // On phones a closed tab may hold some of what can be picked.
+  for (const b of document.querySelectorAll("#tabs button"))
+    b.classList.toggle("live", !main && !!$(`#${b.dataset.do.slice(4)} .can`));
   pointAt(lesson && !focus ? shown.step?.point : []);
   $("#app").classList.toggle("replaying", !!replay);
   tick();
@@ -245,7 +248,10 @@ function howTo(targets) {
 }
 /** The engine's question, with a word on how to answer it. */
 function ask(decision, targets) {
-  if (decision.type === "main") return esc(decision.title);
+  if (decision.type === "main")
+    return decision.choices.length === 1
+      ? "<b>That was your turn.</b> End it when you are ready."
+      : esc(decision.title);
   const title = esc(decision.title).replace(/([^.?!])$/, "$1.");
   const how =
     decision.type === "loyalty"
@@ -277,7 +283,7 @@ function promptHTML(mine, main, choices) {
   if (room && timeIsUp())
     return `<span class="say"><b>${view.decision.actor === seat ? "Your time is up." : `${esc(view.players[view.decision.actor].name)} is out of time.`}</b> ${room.clock.config.expiry === "computer" ? "The computer is taking over for this turn." : "The host can add time."}</span>${clock}${menu}`;
   if (!mine) {
-    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(lately())}</span>${clock}${room ? "" : button("hurry", "Skip ahead")}${menu}`;
+    return `<span class="say"><b>${esc(view.players[view.decision.actor].name)} is playing.</b> ${esc(lately())}</span>${clock}${room ? "" : tool("hurry")}${menu}`;
   }
   const text = focus
     ? focusText(view, main, choices)
@@ -661,7 +667,7 @@ function passTo(actor) {
   const { players } = view;
   $("#app").hidden = true;
   cover(
-    `<h1>Pass to ${esc(players[actor].name)}</h1><p>${esc(players[actor].name)} has a decision to make. Hands stay hidden until you continue.</p>${button(`take:${actor}`, `I am ${esc(players[actor].name)}`, "go")}`,
+    `<h1 class="pass"><img src="art/pieces/cylinder_${COLORS[actor]}.svg" alt="">Pass to ${esc(players[actor].name)}</h1><p>${esc(players[actor].name)} has a decision to make. Hands stay hidden until you continue.</p>${button(`take:${actor}`, `I am ${esc(players[actor].name)}`, "go")}`,
   );
 }
 function courtSheet(p) {
@@ -700,7 +706,7 @@ const menuSheet = () =>
             button("record", "Save a game record") +
             button("new", "Leave the table")
           : button("new", "New game")
-    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. Keys: C chat, L log, R replay, T clock, U undo, M sound.</p>' : ""}${CREDITS}`,
+    }</div>${room && !lesson ? '<p class="small">Leaving keeps your seat. Your tables are listed on the start screen. <span class="keys">Keys: C chat, L log, R replay, T clock, U undo, M sound.</span></p>' : ""}${CREDITS}`,
   );
 function marketSheet() {
   sheet(

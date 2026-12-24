@@ -245,11 +245,25 @@ def bazaar():
     plan = [None, ("s", c), ("l", a), ("l", a_end), ("s", c), ("l", b), ("l", b_end), ("both", a), ("s", b), ("l", c),
             ("l", b), ("both", b_end), ("s", a), ("both", a_end), None]
     roots = [0, 0, 1, 0, 0, 3, 1, 0]
+
+    def under(phrase, usual):
+        """The chord for a bar: the usual one, unless a long note rubs against it."""
+        held = [w.split(":") for w in phrase.split()]
+        held = [(int(d.rstrip("~*!")), float(b)) for d, b in held if d != "-" and float(b) >= 1]
+
+        def rub(r):
+            chord = {pitch(0, HIJAZ, r + d) % 12 for d in (0, 4)}
+            return sum(b for d, b in held if any((pitch(0, HIJAZ, d) - c) % 12 in (1, 11) for c in chord))
+
+        return min([usual, 0, 3, 1], key=rub)
+
     at = 0
     for part, step in enumerate(plan):
         for i in range(4):
             t = at + i * bar
             r = roots[(part % 2) * 4 + i]
+            if step:
+                r = under(step[1][i], r)
             if step:
                 who, tune = step
                 if who in ("l", "both"):
