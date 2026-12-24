@@ -87,6 +87,7 @@ export function openApi(store, { limits = LIMITS, ...settings } = {}) {
       }
     },
     next: rooms.next,
+    refresh: rooms.refresh,
     close: rooms.close,
   };
 }

@@ -797,6 +797,8 @@ function remember(name) {
 /** Links use the address friends can reach, which the host may not be using. */
 const linkTo = (hash) =>
   `${room?.address ?? location.origin}${location.pathname}#${hash}`;
+const NO_LINK_YET =
+  "Still getting an address your friends can reach. Try again in a moment.";
 const showHash = (hash) =>
   history.replaceState(null, "", hash ? `#${hash}` : location.pathname);
 
@@ -1104,8 +1106,28 @@ const FORMS = {
 };
 let invited = null; // { id, invite } from the link that was opened
 
+/** Gives the Mac app what this browser holds. The app opened this page. */
+async function handOver() {
+  $("#app").hidden = true;
+  const kept = Object.entries(localStorage).filter(([key]) =>
+    key.startsWith("pax-pamir-"),
+  );
+  const done = await fetch("/hand-over", {
+    method: "POST",
+    body: JSON.stringify(Object.fromEntries(kept)),
+  }).then(
+    (x) => x.ok,
+    () => false,
+  );
+  cover(
+    done
+      ? "<h1>All moved</h1><p>Your tables from this browser are in the Pax Pamir app now. You can close this tab.</p>"
+      : "<h1>That did not work</h1><p>Choose Bring Tables from Browser in the Pax Pamir app again.</p>",
+  );
+}
 /** Opens whatever the address points at. */
 function route() {
+  if (location.hash === "#hand-over") return handOver();
   const [, what, rest] = location.hash.match(/^#(\w+)=([\w.-]+)$/) ?? [];
   const [id, secret] = (rest ?? "").split(".");
   if (!online || !what) return startScreen();
@@ -1220,8 +1242,12 @@ const DO = {
     await send("auto", { seat: Number(p), on: on === "on" });
     if ($("#sheet").open) $("#sheet").close();
   },
-  device: () => sheet(seatLinkHTML(linkTo(`seat=${line.id}.${line.key}`))),
+  device() {
+    if (room.opening) return toast(NO_LINK_YET);
+    sheet(seatLinkHTML(linkTo(`seat=${line.id}.${line.key}`)));
+  },
   async relink(p) {
+    if (room.opening) return toast(NO_LINK_YET);
     const { granted } = (await send("relink", { seat: Number(p) })) ?? {};
     if (!granted) return;
     const link = linkTo(`seat=${room.id}.${granted.key}`);

@@ -46,7 +46,7 @@ export function lobbyHTML(room, link) {
     ([, label]) => label,
   );
   return `<h1>Your table</h1>
-    ${link ? `<p>Send this link to your friends. Anybody who has it can take a seat.</p><div class="seat"><input id="link" readonly aria-label="Invitation link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}</div>` : ""}
+    ${link && room.opening ? `<p role="status">Getting an address your friends can reach. The invitation link appears here in a moment.</p>` : link ? `<p>Send this link to your friends. Anybody who has it can take a seat.${room.address?.startsWith("http:") ? " It works only on your own Wi-Fi for now." : ""}</p><div class="seat"><input id="link" readonly aria-label="Invitation link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}</div>` : ""}
     <h2>Players</h2>${rows}
     ${open ? `<div class="seat open"><span>${open} more ${open === 1 ? "seat" : "seats"} open</span>${host ? btn("bot", "Add a computer") : ""}</div>` : ""}
     <h2>Rules</h2>

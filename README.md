@@ -38,7 +38,9 @@ table has a chat, optional turn clocks (a limit per turn, a time bank, or both),
 game. Games are saved after every move, so a closed browser or a restarted
 server loses nothing. If somebody has to go, the computer can play their seat.
 
-**From a Mac, free and without any account:** double-click
+**As a Mac app:** see [the Mac app](#the-mac-app). It hosts for friends too.
+
+**From a Mac without the app, free and without any account:** double-click
 `Play Pax Pamir.command`. It gets what it needs on the first run (Node.js if
 missing, and Cloudflare's tunnel program), then opens the table in the browser.
 Invitation links work from anywhere while that window stays open. The address
@@ -91,6 +93,31 @@ saved file does hold every hand and the deck, so keep it private.
 | `web/net.js`      | The browser's live connection, and the seats it holds        |
 | `web/online.js`   | Lobby, clock, chat, replay and players screens               |
 | `game/policy.js`  | The computer player: plans its turn, using public facts only |
+
+## The Mac app
+
+`mac/build.sh` puts Pax Pamir in `~/Applications`: the same table in a window of
+its own. It needs Apple's free command line tools (`xcode-select --install`).
+The app hosts the game while it is open, so invitation links work from anywhere,
+and it updates itself at every start from its own clone in
+`~/Library/Application Support/Pax Pamir/game`. An update to the app itself
+shows the next time it opens. Saved tables stay where they were.
+
+- **Table, Join with a Link** opens a friend's table, or an always-on server.
+- **Table, Bring Tables from Browser** copies the seats, the unfinished game and
+  the lesson that your browser holds from playing without the app.
+- The Dock icon shows a mark when it is your turn and you are elsewhere.
+
+The app is signed only for the Mac that made it. To send it to somebody else
+without a warning would take a paid Apple developer account. Friends need
+no app, only a browser.
+
+| File              | What it does                                              |
+| ----------------- | --------------------------------------------------------- |
+| `mac/main.swift`  | The window, its menus, and running the host               |
+| `mac/build.sh`    | Makes, updates and checks the app                         |
+| `mac/check.swift` | What `mac/build.sh --check` tries in a copy of the app    |
+| `scripts/play.js` | The host. `talkToApp` describes how the app listens to it |
 
 ## Using the engine
 

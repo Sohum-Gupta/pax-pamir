@@ -70,6 +70,7 @@ export function createApp({
   });
   return {
     server,
+    refresh: api.refresh,
     close() {
       api.close();
       server.closeAllConnections();
