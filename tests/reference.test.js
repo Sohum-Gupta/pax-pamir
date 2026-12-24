@@ -1,389 +1,186 @@
-// A second opinion on the rules. This file works out what a player may do on
-// its own, straight from the saved position and the card list, and compares
-// that with what the engine offers. It shares no rule code with the engine on
-// purpose: do not import state.js, abilities.js or events.js here, or a mistake
-// in one of them would be repeated instead of caught.
+// Plays the engine and a second, separately written game (reference.js) side by
+// side. After every choice both must be waiting for the same player, offer the
+// same options at the same price, and show the same table.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import catalogue from "../data/cards.json" with { type: "json" };
-import { playOut, seeded } from "../game/autoplay.js";
-import { createGame, decision } from "../game/engine.js";
+import { randomChoice, seeded } from "../game/autoplay.js";
+import { CARDS } from "../game/data.js";
+import { actorOf, createGame, decision, transition } from "../game/engine.js";
+import { game, hostageBribe, playBribe, price, table } from "./reference.js";
 
 const GAMES = Number(process.env.GAMES ?? 6);
-const card = new Map(catalogue.courtCards.map((c) => [c.id, c]));
-const event = new Map(catalogue.events.map((e) => [e.id, e]));
-const checks = [101, 102, 103, 104];
-const neighbours = {
-  persia: ["transcaspia", "herat"],
-  transcaspia: ["persia", "herat", "kabul"],
-  herat: ["persia", "transcaspia", "kabul", "kandahar"],
-  kabul: ["transcaspia", "herat", "kandahar", "punjab"],
-  kandahar: ["herat", "kabul", "punjab"],
-  punjab: ["kabul", "kandahar"],
-};
-const regions = Object.keys(neighbours);
-const nations = ["afghan", "british", "russian"];
+const NAMES = ["A", "B", "C", "D", "E"];
 
-/** Reads a position the way a person looking at the table would. */
-function table(s) {
-  const at = (who, place) => {
-    let n = 0;
-    for (const [id, where] of Object.entries(s.pieces))
-      if (where === place && id.startsWith(`${who}-`)) n++;
-    return n;
-  };
-  const road = (who, a, b) => at(who, `${a}-${b}`) + at(who, `${b}-${a}`);
-  const holds = (p, id) => s.players[p].court.includes(id);
-  const inForce = (key, p) =>
-    s.lasting.some((e) => e.key === key && (e.p === null || e.p === p));
-  const everyone = s.players.map((_, p) => p);
-  const starsOf = (p, suit) => {
-    let n = 0;
-    for (const id of s.players[p].court)
-      if (card.get(id).suit === suit) n += card.get(id).rank;
-    return n;
-  };
-  const inPlay = (who) => {
-    let n = 0;
-    for (const [id, where] of Object.entries(s.pieces))
-      if (id.startsWith(`${who}-`) && where !== "supply") n++;
-    return n;
-  };
-  // Most ruling pieces (own tribes and loyal armies), with at least one tribe.
-  // Armies no player speaks for still stand in the way.
-  const rulerOf = (region) => {
-    const force = (p) =>
-      at(`p${p}`, region) + at(s.players[p].loyalty ?? "nobody", region);
-    for (const p of everyone) {
-      if (!at(`p${p}`, region)) continue;
-      const beatsPlayers = everyone.every(
-        (q) => q === p || force(q) < force(p),
-      );
-      const beatsArmies = nations.every((c) => at(c, region) < force(p));
-      if (beatsPlayers && beatsArmies) return p;
-    }
-    return null;
-  };
-  return { s, at, road, holds, inForce, everyone, starsOf, inPlay, rulerOf };
-}
+/** What is on the table, in a form that can be compared. */
+const view = (s) => ({
+  players: s.players.map(({ loyalty, rupees, vp, hand, court, prizes }) => ({
+    loyalty,
+    rupees,
+    vp,
+    hand,
+    court,
+    prizes,
+  })),
+  pieces: s.pieces,
+  market: s.market,
+  deck: s.deck.length,
+  favored: s.favored,
+  lasting: s.lasting.map((e) => `${e.key} ${e.card} ${e.p} ${e.target}`).sort(),
+  leveraged: [...s.leveraged].sort(),
+  turn: {
+    ...s.turn,
+    used: [...s.turn.used].sort(),
+    paid: [...s.turn.paid].sort(),
+    placed: [...s.turn.placed].sort(),
+  },
+});
 
-const canPlace = (t, who) =>
-  Object.entries(t.s.pieces).some(
-    ([id, where]) =>
-      id.startsWith(`${who}-`) &&
-      (where === "supply" || !t.s.turn.placed.includes(id)),
-  );
-
-function price(t, p, id) {
-  const c = card.get(id);
-  if (c) {
-    if (t.holds(p, 66) && c.region === "herat") return 0;
-    if (t.holds(p, 68) && c.region === "persia") return 0;
-    if (t.holds(p, 70) && c.patriot === "russian") return 0;
-  }
-  const column = t.s.market
-    .map((row) => row.findIndex((x) => x.card === id))
-    .find((i) => i >= 0);
-  return t.s.favored === "military" ? column * 2 : column;
-}
-
-function playBribe(t, p, id) {
-  if (t.inForce("disregard-for-customs", p) || t.holds(p, 42)) return null;
-  const ruler = t.rulerOf(card.get(id).region);
-  if (ruler === null || ruler === p) return null;
-  return { to: ruler, amount: t.at(`p${ruler}`, card.get(id).region) };
-}
-function hostageBribe(t, p, id) {
-  if (t.inForce("disregard-for-customs", p) || t.holds(p, 24)) return null;
-  const spies = t.everyone.map((q) => ({
-    to: q,
-    n: t.at(`p${q}`, `card:${id}`),
-  }));
-  spies.sort((a, b) => b.n - a.n);
-  if (!spies[0].n || spies[0].n === spies[1].n || spies[0].to === p)
-    return null;
-  return { to: spies[0].to, amount: spies[0].n };
-}
-
-function taxSources(t, p) {
-  const out = [];
-  for (const row of t.s.market)
-    for (const x of row) if (x.card && x.rupees) out.push(`tax:card:${x.card}`);
-  for (const q of t.everyone) {
-    if (q === p) continue;
-    const { court, rupees } = t.s.players[q];
-    const reach = t.holds(p, 5)
-      ? court.length > 0
-      : court.some((id) => t.rulerOf(card.get(id).region) === p);
-    if (reach && rupees - t.starsOf(q, "economic") > 0)
-      out.push(`tax:player:${q}`);
-  }
-  return out;
-}
-
-function track(t) {
-  const courts = t.s.players.map((pl) => pl.court);
-  // Facing the table, the next player clockwise sits on your left.
-  return t.s.options.spyTrack === "online"
-    ? courts.flat()
-    : [...courts].reverse().flat();
-}
-function moves(t, p) {
-  const out = new Set();
-  const mine = t.s.players[p].loyalty;
-  const land = (kind, who) => {
-    for (const from of regions)
-      if (t.at(who, from))
-        for (const to of neighbours[from])
-          if (t.holds(p, 51) || t.road(mine, from, to))
-            out.add(`move:${kind}:${from}>${to}`);
-  };
-  land("army", mine);
-  if (t.inForce("nationalism", p)) land("tribe", `p${p}`);
-  const line = track(t);
-  const n = line.length;
-  const oneStep = (from) => {
-    const i = line.indexOf(from);
-    const next = [line[(i + 1) % n], line[(i + n - 1) % n]];
-    if (t.holds(p, 21))
-      next.push(
-        ...line.filter((id) => card.get(id).region === card.get(from).region),
-      );
-    return next;
-  };
-  for (const from of line) {
-    if (!t.at(`p${p}`, `card:${from}`)) continue;
-    let to = oneStep(from);
-    if (t.holds(p, 56)) to = to.concat(to.flatMap(oneStep));
-    for (const id of to)
-      if (id !== from) out.add(`move:spy:card:${from}>card:${id}`);
-  }
-  return [...out];
-}
-
-function victims(t, p, site) {
-  const out = [];
-  const mine = t.s.players[p].loyalty;
-  if (typeof site === "number") {
-    for (const q of t.everyone)
-      if (q !== p && !t.holds(q, 1) && t.at(`p${q}`, `card:${site}`))
-        out.push(`remove:p${q}@card:${site}`);
-    return out;
-  }
-  for (const c of nations) {
-    if (c === mine) continue;
-    if (t.at(c, site)) out.push(`remove:${c}@${site}`);
-    for (const to of neighbours[site])
-      for (const border of [`${site}-${to}`, `${to}-${site}`])
-        if (t.at(c, border)) out.push(`remove:${c}@${border}`);
-  }
-  for (const q of t.everyone) {
-    if (q === p || t.s.players[q].loyalty === mine) continue;
-    if (site === "kabul" && t.holds(q, 17)) continue;
-    if (site === "transcaspia" && t.holds(q, 97)) continue;
-    if (t.at(`p${q}`, site)) out.push(`remove:p${q}@${site}`);
-  }
-  return out;
-}
-function battleSites(t, p) {
-  const out = [];
-  for (const r of regions) {
-    const force =
-      t.at(t.s.players[p].loyalty, r) +
-      (t.inForce("nationalism", p) ? t.at(`p${p}`, r) : 0);
-    if (force && victims(t, p, r).length) out.push(`battle:${r}`);
-  }
-  for (const pl of t.s.players)
-    for (const id of pl.court)
-      if (t.at(`p${p}`, `card:${id}`) && victims(t, p, id).length)
-        out.push(`battle:card:${id}`);
-  return out;
-}
-const betrayals = (t, p) =>
-  t.everyone.flatMap((q) =>
-    t.s.players[q].court
-      .filter((id) => t.at(`p${p}`, `card:${id}`))
-      .filter(
-        (id) =>
-          card.get(id).suit !== "political" ||
-          !(t.holds(q, 15) || t.holds(q, 83)),
-      )
-      .map((id) => `betray:${id}`),
-  );
-
-/** Everything seat p may do with a free choice of action. */
-function mainChoices(t, p) {
-  const { s } = t;
-  const me = s.players[p];
-  const out = ["end"];
-  if (s.turn.actions) {
-    for (const row of s.market)
-      for (const { card: id } of row)
-        if (id && id !== 111 && !s.turn.paid.includes(id))
-          if (price(t, p, id) <= me.rupees) out.push(`buy:${id}`);
-    for (const id of me.hand) out.push(`play:${id}:left`, `play:${id}:right`);
-  }
-  const ruled = regions.filter((r) => t.rulerOf(r) === p);
-  const can = {
-    tax: () => taxSources(t, p).length > 0,
-    gift: () =>
-      [2, 4, 6].some((g) => g <= me.rupees && !t.at(`p${p}`, `gift:${g}`)) &&
-      canPlace(t, `p${p}`),
-    build: () => me.rupees >= 2 && ruled.length && canPlace(t, me.loyalty),
-    move: () => moves(t, p).length > 0,
-    betray: () => me.rupees >= 2 && betrayals(t, p).length > 0,
-    battle: () => battleSites(t, p).length > 0,
-  };
-  for (const id of me.court) {
-    const c = card.get(id);
-    const free =
-      c.suit === s.favored ||
-      [91, 99].includes(id) ||
-      (c.suit === "military" && t.inForce("new-tactics", p));
-    if (s.turn.used.includes(id) || !(free || s.turn.actions)) continue;
-    for (const a of c.actions) if (can[a]()) out.push(`act:${id}:${a}`);
-  }
-  return out;
-}
-
-/** What each seat scores if a Dominance Check happens in this position. */
-function scoring(t, final) {
-  const blocks = nations.map((c) => t.inPlay(c));
-  const lead = t.inForce("conflict-fatigue", null) ? 2 : 4;
-  const best = Math.max(...blocks);
-  const i = blocks.indexOf(best);
-  const wins = blocks.every((n, j) => j === i || best - n >= lead);
-  const prize = (wins ? [5, 3, 1] : [3, 1]).map((n) => (final ? n * 2 : n));
-  const value = t.everyone.map((p) => {
-    if (!wins) return t.inPlay(`p${p}`);
-    const pl = t.s.players[p];
-    if (pl.loyalty !== nations[i]) return null;
-    const gifts = [2, 4, 6].filter((g) => t.at(`p${p}`, `gift:${g}`)).length;
-    const each = t.inForce("embarrassment-of-riches", p)
-      ? 0
-      : t.inForce("koh-i-noor-recovered", p)
-        ? 2
-        : 1;
-    const doubted = t.s.lasting.some(
-      (e) => e.key === "rumor" && e.target === p,
-    );
-    const patriots = pl.court.filter((id) => card.get(id).patriot).length;
-    return 1 + pl.prizes.length + gifts * each + (doubted ? 0 : patriots);
-  });
-  return value.map((v) => {
-    if (v === null) return 0;
-    const ahead = value.filter((x) => x !== null && x > v).length;
-    const tied = value.filter((x) => x === v).length;
-    let pot = 0;
-    for (let k = ahead; k < ahead + tied; k++) pot += prize[k] ?? 0;
-    return Math.floor(pot / tied);
-  });
-}
-
-const sorted = (xs) => [...xs].sort();
-const without = (ids) => ids.filter((id) => id !== "done");
 const seen = {};
-function compare(s) {
-  const t = table(s);
-  const task = s.pending[0];
-  const { p } = task;
-  const offered = decision(s, p).choices;
-  const ids = offered.map((c) => c.id);
-  const agree = (mine, what) => {
-    seen[what] = (seen[what] ?? 0) + 1;
-    assert.deepEqual(sorted(without(ids)), sorted(mine), what);
-  };
-  if (task.type === "main") {
-    agree(mainChoices(t, p), "main");
-    for (const c of offered) {
-      if (c.id.startsWith("buy:")) assert.equal(c.cost, price(t, p, c.card));
-      if (c.id.startsWith("play:"))
-        assert.deepEqual(c.bribe, playBribe(t, p, c.card));
-      if (c.id.startsWith("act:"))
-        assert.deepEqual(c.bribe, hostageBribe(t, p, c.card));
+const count = (what) => (seen[what] = (seen[what] ?? 0) + 1);
+
+function sideBySide(s, rng) {
+  const mine = structuredClone(s);
+  const story = game(mine);
+  let step = story.next();
+  for (let i = 0; s.phase !== "over"; i++) {
+    assert.ok(i < 20000, "the game did not end");
+    assert.ok(!step.done, "only the engine plays on");
+    const { p, kind, options } = step.value;
+    const p2 = actorOf(s);
+    const { type, choices } = decision(s, p2);
+    assert.deepEqual([type, p2], [kind, p]);
+    assert.deepEqual(choices.map((c) => c.id).sort(), [...options].sort());
+    assert.deepEqual(view(s), view(mine), `before ${kind}`);
+    if (kind === "main") {
+      const t = table(mine);
+      for (const c of choices) {
+        if (c.id.startsWith("buy:")) assert.equal(c.cost, price(t, p, c.card));
+        if (c.id.startsWith("play:"))
+          assert.deepEqual(c.bribe, playBribe(t, p, c.card));
+        if (c.id.startsWith("act:"))
+          assert.deepEqual(c.bribe, hostageBribe(t, p, c.card));
+      }
+    }
+    const set = kind === "loyalty" && s.players[p].loyalty;
+    const id = set ? `loyalty:${set}` : randomChoice(s, rng);
+    count(kind);
+    if (id.startsWith("take:")) count("take");
+    if (id.startsWith("buy:") && CARDS[id.slice(4)].event)
+      count(`bought ${id.slice(4)}`);
+    const before = s.log.length;
+    s = transition(s, p, id);
+    for (const { text, card } of s.log.slice(before))
+      if (/ is discarded from the market/.test(text)) count(`dropped ${card}`);
+    try {
+      step = story.next(id);
+    } catch (error) {
+      error.message = `after ${id}: ${error.message}`;
+      throw error;
     }
   }
-  if (task.type === "tax") agree(taxSources(t, p), "tax");
-  if (task.type === "move") agree(moves(t, p), "move");
-  if (task.type === "betray") agree(betrayals(t, p), "betray");
-  if (task.type === "battle") agree(battleSites(t, p), "battle");
-  if (task.type === "battleRemove" && task.left) {
-    const { site } = task;
-    const where = site.startsWith("card:") ? Number(site.slice(5)) : site;
-    agree(victims(t, p, where), "battleRemove");
+  assert.ok(step.done, "only the engine has ended the game");
+  assert.deepEqual(s.players, mine.players);
+  assert.deepEqual(s.result.winners, step.value);
+}
+
+/**
+ * A position made to be awkward: every seat holds and has played cards with
+ * special abilities, all the events are in the deck, and most pieces are already
+ * out, so that supplies run dry.
+ */
+function crowded(players, options, seed) {
+  const s = createGame(NAMES.slice(0, players), options, seed);
+  const rng = seeded(seed * 7919 + players);
+  const pickFrom = (list) => list[Math.floor(rng() * list.length)];
+  const mix = (list) => {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  };
+  const all = Object.values(CARDS);
+  const special = mix(
+    all.filter((c) => c.ability || c.impactIcons?.includes("leverage")),
+  ).map((c) => c.id);
+  const plain = mix(all.filter((c) => !c.event)).map((c) => c.id);
+  const court = [...new Set([...special, ...plain])];
+  for (const pl of s.players) {
+    pl.loyalty = pickFrom(["afghan", "british", "russian"]);
+    pl.hand = court.splice(0, 3);
+    while (pl.court.length < 4) {
+      const i = court.findIndex(
+        (id) => !CARDS[id].patriot || CARDS[id].patriot === pl.loyalty,
+      );
+      pl.court.push(...court.splice(i, 1));
+    }
+    s.leveraged.push(
+      ...pl.court.filter((id) => CARDS[id].impactIcons.includes("leverage")),
+    );
   }
-}
-
-/** A check bought from the market scores the position it was bought in. */
-function compareCheck(before, id, after) {
-  if (!checks.some((c) => id === `buy:${c}`)) return;
-  const scored = after.log.slice(before.log.length).find((l) => l.check);
-  const left = [...before.deck, ...before.market.flat().map((x) => x.card)];
-  const final = left.filter((c) => checks.includes(c)).length === 1;
-  assert.equal(scored.check.final, final);
-  assert.deepEqual(scored.check.points, scoring(table(before), final));
-  seen.check = (seen.check ?? 0) + 1;
-}
-
-/** Money: what an action moves is exactly what left the player. */
-function compareMoney(before, id, after) {
-  if (!id.startsWith("buy:")) return;
-  const p = before.pending[0].p;
-  const bought = Number(id.slice(4));
-  if (event.has(bought)) return;
-  const cost = price(table(before), p, bought);
-  const row = before.market.find((r) => r.some((x) => x.card === bought));
-  const other = before.market.find((r) => r !== row);
-  const col = row.findIndex((x) => x.card === bought);
-  const each = col ? cost / col : 0;
-  assert.equal(
-    after.players[p].rupees,
-    before.players[p].rupees - cost + row[col].rupees,
-  );
-  for (let i = 0; i < col; i++) {
-    const payee = row[i].card ? row[i] : other[i];
-    if (!payee.card || payee.card === 111) continue;
-    const now = after.market.flat().find((x) => x.card === payee.card);
-    const was = before.market.flat().find((x) => x.card === payee.card);
-    // A gap in this row and the card beside it can both send money there.
-    assert.ok(now.rupees >= was.rupees + each);
+  for (const slot of s.market.flat()) slot.card = court.shift();
+  const events = all.filter((c) => c.event).map((c) => c.id);
+  s.deck = mix([...court.splice(0, 30), ...events]);
+  s.unused = court;
+  const places = [
+    ...["persia", "transcaspia", "herat", "kabul", "kandahar", "punjab"],
+    ...["persia-herat", "herat-kabul", "kabul-kandahar", "kabul-punjab"],
+    ...["transcaspia-kabul", "kandahar-punjab"],
+  ];
+  const cards = s.players.flatMap((pl) => pl.court).map((id) => `card:${id}`);
+  for (const id of Object.keys(s.pieces)) {
+    if (rng() < 0.2) continue;
+    s.pieces[id] = !id.startsWith("p")
+      ? pickFrom(places)
+      : pickFrom([...places.slice(0, 6), ...cards]);
   }
-  assert.ok(after.players[p].hand.includes(bought));
+  // Seat 0 confirms its loyalty, and then its turn starts as usual.
+  s.pending = s.pending.filter((t) => t.type === "startTurn");
+  s.pending[0].p = 0;
+  s.pending.unshift({ type: "loyalty", p: 0 });
+  return s;
 }
 
+const run = (seed, play) => {
+  try {
+    play();
+  } catch (error) {
+    error.message = `seed ${seed}: ${error.message}`;
+    throw error;
+  }
+};
 for (let players = 2; players <= 5; players++)
-  for (const spyTrack of ["rulebook", "online"])
-    test(`a second reading of the rules agrees, ${players} players, ${spyTrack}`, () => {
+  for (const spyTrack of ["rulebook", "online"]) {
+    const names = NAMES.slice(0, players);
+    test(`two readings of the rules agree, ${players} players, ${spyTrack}`, () => {
       for (let seed = 1; seed <= GAMES; seed++)
-        playOut(
-          createGame(
-            ["A", "B", "C", "D", "E"].slice(0, players),
-            { spyTrack },
-            seed,
+        run(seed, () =>
+          sideBySide(
+            createGame(names, { spyTrack }, seed),
+            seeded(seed * 31 + players),
           ),
-          seeded(seed * 31 + players),
-          (before, id, after) => {
-            try {
-              compare(before);
-              compareCheck(before, id, after);
-              compareMoney(before, id, after);
-            } catch (error) {
-              error.message = `seed ${seed}, before ${id}: ${error.message}`;
-              throw error;
-            }
-          },
         );
     });
+    test(`they agree in crowded positions, ${players} players, ${spyTrack}`, () => {
+      for (let seed = 1; seed <= GAMES * 2; seed++)
+        run(seed, () => {
+          const s = crowded(players, { spyTrack }, seed);
+          sideBySide(s, seeded(seed * 37 + players));
+        });
+    });
+  }
 
-test("every comparison was reached", () => {
+test("every kind of decision and every event came up", () => {
+  if (process.env.SEEN) console.log(seen);
   for (const what of [
-    "main",
-    "tax",
-    "move",
-    "betray",
-    "battle",
-    "battleRemove",
-    "check",
+    ...["main", "bribe", "bribeOffer", "place", "take", "tax", "gift", "build"],
+    ...["infrastructure", "move", "betray", "prize", "battle", "battleRemove"],
+    ...["safeHouse", "blackmail", "debt", "trimCourt", "trimHand", "rumor"],
+    ...["swapHands", "pashtunwali", "rebuke", "confidenceFailure"],
   ])
     assert.ok(seen[what] > 5, `${what}: ${seen[what] ?? 0}`);
+  for (let id = 101; id <= 116; id++) {
+    if (id !== 111) assert.ok(seen[`bought ${id}`], `${id} never bought`);
+    assert.ok(seen[`dropped ${id}`], `${id} never discarded`);
+  }
 });

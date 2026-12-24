@@ -169,11 +169,11 @@ A client only ever sends back the `id` of a choice it was offered. Send clients
 
 `createGame(names, options, seed)` takes these. The first value is the default.
 
-| Option                  | Values               | Meaning                                                                                                                   |
-| ----------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `openHands`             | `false`, `true`      | Show every hand to every player                                                                                           |
-| `spyTrack`              | `rulebook`, `online` | How courts join for spies with 3 or more players: as we read the rulebook, or as Rally the Troops and Board Game Arena do |
-| `claimTaxesEmptyCourts` | `false`, `true`      | Let Claim of Ancient Lineage tax a player with no court cards                                                             |
+| Option                  | Values               | Meaning                                                                                                                                   |
+| ----------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `openHands`             | `false`, `true`      | Show every hand to every player                                                                                                           |
+| `spyTrack`              | `rulebook`, `online` | How courts join for spies with 3 or more players: as the rulebook's Move example draws it, or as Rally the Troops and Board Game Arena do |
+| `claimTaxesEmptyCourts` | `false`, `true`      | Let Claim of Ancient Lineage tax a player with no court cards                                                                             |
 
 ## Rulings the rulebook leaves open
 
@@ -183,4 +183,6 @@ A client only ever sends back the `id` of a choice it was offered. Send clients
   thing that turn.
 - Infrastructure needs at least one paid block, and its extra block is not
   optional.
+- An ability due to be used later is lost if its card leaves the court first.
+- Rumor names another player, not yourself.
 - A piece reused from the board counts as placed this turn, like any other.

@@ -738,3 +738,15 @@ test("every court card without an ability can be played by any loyalty", () => {
       assert.deepEqual(now.players[0].court, [id]);
     }
 });
+
+test("Blackmail is lost with its card, even before it could be used", () => {
+  // Seat 0 has all ten cylinders out. Its only Kandahar tribe becomes the spy of
+  // Herati Bandits, so Giljee Nobles (political, Kandahar) leaves the court.
+  const s = table([{ court: [54, 43] }, { court: [44] }], { turn: 1 });
+  put(put(s, 0, "kandahar"), 0, "kabul", 9);
+  let now = act(s, "end");
+  assert.equal(task(now), "blackmail");
+  now = act(now, "take:kandahar", "place:card:54");
+  assert.deepEqual(now.players[0].court, [54]);
+  assert.equal(task(now), "main");
+});
