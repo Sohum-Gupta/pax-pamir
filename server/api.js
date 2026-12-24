@@ -14,7 +14,9 @@
 import { RuleError } from "../game/engine.js";
 import { Refusal, openRooms } from "./rooms.js";
 
-const LIMITS = { create: 20, all: 600 }; // requests a minute from one address
+// Requests a minute from one address, which may be a whole household: every move
+// makes each of their browsers ask for news.
+const LIMITS = { create: 20, all: 2000 };
 
 export function openApi(store, { limits = LIMITS, ...settings } = {}) {
   const rooms = openRooms(store, settings);
