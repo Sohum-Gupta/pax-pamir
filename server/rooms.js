@@ -34,7 +34,7 @@ import {
 
 const SEATS = 5;
 const BOT_NAMES = ["Maya", "Tom", "Leila", "Omar", "Zara"];
-const LONGEST_POLL = 15_000; // short, so that a dead line is soon noticed
+const LONGEST_POLL = 10_000; // short, so that a dead line is soon noticed
 const AWAY_AFTER = 5000;
 const ASK_LASTS = 10_000; // somebody at the door asks again every few seconds
 const HEARTBEAT = 10_000;

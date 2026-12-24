@@ -85,7 +85,16 @@ export function openDoor({ id, invite, name, show, enter }) {
     claim,
     async join(called) {
       const body = { name: called, invite, key };
-      await api(`rooms/${id}/join`, { body });
+      try {
+        await api(`rooms/${id}/join`, { body });
+      } catch (error) {
+        // The game started, or the table filled up, while they typed.
+        const now = await api(`rooms/${id}/door`, { body: { invite } }).catch(
+          () => null,
+        );
+        if (now && !now.open && here) return show(seatsHTML((door = now)));
+        throw error;
+      }
       if (here) enter(key);
     },
     leave() {

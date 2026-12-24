@@ -148,6 +148,7 @@ A client only ever sends back the `id` of a choice it was offered. Send clients
 | `game/history.js`    | Undo, redo and saving                                    |
 | `game/invariants.js` | Checks after every move that nothing appears or vanishes |
 | `data/cards.json`    | Card data, and the checks each card must pass            |
+| `data/cards.js`      | The same for the page, made by `scripts/pack-cards.js`   |
 
 ## The table
 

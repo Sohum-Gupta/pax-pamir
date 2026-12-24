@@ -1,6 +1,6 @@
 // Static game data: the map, the suits and the card catalogue. Nothing here
 // changes during a game.
-import catalogue from "../data/cards.json" with { type: "json" };
+import catalogue from "../data/cards.js";
 
 export const COALITIONS = ["afghan", "british", "russian"];
 export const SUITS = ["political", "intelligence", "economic", "military"];
