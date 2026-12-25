@@ -42,6 +42,7 @@ const ASK_LASTS = 10_000; // somebody at the door asks again every few seconds
 const HEARTBEAT = 10_000;
 const NAP = 3 * HEARTBEAT; // a longer silence means the computer was asleep
 const PHONES = 5; // browsers of one player that get alerts
+const NEW = 3600_000; // for so long, "unknown" may only mean "not known yet"
 const LONGEST_WAIT = 2 ** 31 - 1; // of setTimeout
 
 export class Refusal extends Error {
@@ -486,7 +487,9 @@ export function openRooms(
             console.error("An alert could not be sent.", error);
             return "failed";
           });
-        if (result === "gone") dropPhone(room.id, phone.endpoint);
+        const { newFor = NEW } = pushing;
+        if (result === "gone" && Date.now() - phone.since >= newFor)
+          dropPhone(room.id, phone.endpoint);
         return result;
       }),
     );
@@ -767,9 +770,12 @@ export function openRooms(
         );
       const all = room.seats[p].phones ?? [];
       const known = all.find((x) => x.endpoint === clean.endpoint);
-      if (on === true ? isDeepStrictEqual(known, clean) : !known) return room;
+      const since = known?.since ?? Date.now();
+      const phoneNow = { ...clean, since };
+      if (on === true ? isDeepStrictEqual(known, phoneNow) : !known)
+        return room;
       const rest = all.filter((x) => x !== known);
-      const phones = on === true ? [...rest, clean].slice(-PHONES) : rest;
+      const phones = on === true ? [...rest, phoneNow].slice(-PHONES) : rest;
       const seats = room.seats.map((x, q) => (q === p ? { ...x, phones } : x));
       const next = { ...room, seats }; // nothing the others would see
       store.save(next);

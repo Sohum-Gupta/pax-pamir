@@ -89,6 +89,7 @@ async function table({ names = ["Ana", "Ben"], ...settings } = {}) {
       alertAfter: { away: 30, here: 120 },
       push: {
         pauses: [5, 5],
+        newFor: 0,
         fetcher: async (url, request) => {
           sent.push({ url, ...request });
           return new Response(null, { status: statuses.shift() ?? 201 });
@@ -291,8 +292,23 @@ test("a browser can turn alerts off, and one that is gone is forgotten", async (
   assert.equal(t.sent.length, 4);
   t.answers(410, 410, 410);
   assert.equal((await to(one)).result, "gone");
+  assert.equal((await to(one)).result, "gone");
   while ((await t.move()) !== p);
   await sentIs(t, 7);
+  t.close();
+});
+
+test("a browser that its service does not know yet is not forgotten", async () => {
+  let status = 410;
+  const fetcher = async () => new Response(null, { status });
+  const t = await table({ push: { pauses: [], fetcher } });
+  const { phone } = browser();
+  const { endpoint } = phone;
+  await t.alerts(0, { phone });
+  const send = async () => (await t.act(0, "test-alert", { endpoint })).result;
+  assert.equal(await send(), "gone");
+  status = 201;
+  assert.equal(await send(), "sent");
   t.close();
 });
 

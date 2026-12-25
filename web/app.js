@@ -1561,7 +1561,7 @@ const ALERTS = {
       const result = await tryOut(from);
       if (result !== "sent")
         throw new Error(
-          "The alert could not be sent. Turn alerts off and on again.",
+          "The alert did not get through. New alerts can take a minute to start, so try again shortly. If it still fails, turn them off and on.",
         );
       toast(
         "Sent. If nothing appears, look whether this device lets the browser show notifications.",
