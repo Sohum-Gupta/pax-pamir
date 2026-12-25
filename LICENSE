@@ -3,8 +3,10 @@ MIT License
 Copyright (c) 2026 the pax-pamir contributors
 
 This license covers the code in this repository. It does not cover the card
-text and data in data/ and docs/card-tests.md, the art in web/art/ or the map
-shapes in web/shapes.js, which are under CC BY-NC-SA 4.0. See CREDITS.md.
+text and data in data/ and docs/card-tests.md, the art in web/art/ and
+mac/icon.png, or the map shapes in web/shapes.js, which are under CC BY-NC-SA
+4.0 and may not be used commercially. The fonts in web/fonts/ are under the SIL
+Open Font License. See CREDITS.md.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
