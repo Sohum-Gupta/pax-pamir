@@ -1752,10 +1752,10 @@ document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-do], [data-key]");
   if (!el || el.disabled) return;
   const what = el.dataset.do;
-  if (what?.startsWith("court:")) {
-    const key = `player:${what.slice(6)}`;
-    if (current().mine && current().targets.has(key)) return pick(key);
-  }
+  // While rivals can be chosen, the buttons on their panels choose them too.
+  const rival = what && el.closest(".rival")?.dataset.key;
+  if (rival && current().mine && current().targets.has(rival))
+    return pick(rival);
   if (what) {
     if (!/^(choose|mute|cancel)/.test(what)) hear("tap");
     const cut = what.indexOf(":");
