@@ -1,7 +1,7 @@
 # Hosting Pax Pamir
 
 One person hosts, and the others only open a link. To play on one device, alone or
-passing it around, [`npm start`](#friends-in-the-same-house) is all you need.
+passing it around, `npm start` is all you need.
 
 | Way                                              | Good for                         | Costs                       | Online while                |
 | ------------------------------------------------ | -------------------------------- | --------------------------- | --------------------------- |
@@ -23,12 +23,16 @@ cd pax-pamir
 ### Friends in the same house
 
 ```sh
-npm start
+node scripts/play.js --home
 ```
 
-It prints two addresses. Open `http://localhost:3000` yourself. Devices on the
-same Wi-Fi use the other one. If they can't reach it, your computer's firewall is
-probably blocking Node.js.
+Open `http://localhost:3000`, open a table and send its invitation link. It works
+on the same Wi-Fi. If a device can't reach it, your computer's firewall is probably
+blocking Node.js.
+
+(`npm start` runs the plain server. It is meant for one device and for a server
+with an address of its own: its invitation links use whatever address you opened
+the page with, so a link made at `localhost` works on no other device.)
 
 ### Friends anywhere
 

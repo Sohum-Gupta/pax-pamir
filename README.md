@@ -2,8 +2,8 @@
 
 A free, fan-made digital table for
 [Pax Pamir: Second Edition](https://wehrlegig.com/products/pax-pamir-second-edition), the board game
-by Cole Wehrle about Afghanistan in the 1820s. Three foreign and local coalitions
-fight over the country, and you back whichever suits you, for as long as it
+by Cole Wehrle about Afghanistan in the 1820s. Three coalitions, Afghan, British and
+Russian, fight over the country, and you back whichever suits you, for as long as it
 suits you.
 
 ![The table in the middle of a game: the map, the market of cards, two rivals along the top, and your own court and hand at the bottom](docs/images/table.webp)
@@ -21,8 +21,7 @@ suits you.
 
 ## Play
 
-One person hosts, and friends only open a link. Playing alone works the same way. You need
-[Node.js](https://nodejs.org/) 22.13 or newer, and nothing else:
+You need [Node.js](https://nodejs.org/) 22.13 or newer, and nothing else:
 
 ```sh
 git clone https://github.com/Sohum-Gupta/pax-pamir.git
@@ -30,13 +29,16 @@ cd pax-pamir
 npm start
 ```
 
-Open http://localhost:3000. The lesson and games against the computer start right
-there. For friends, choose **Open a table** and send the link. This works for
-devices on your own Wi-Fi. For friends elsewhere, choose one of these, all
-free:
+Open http://localhost:3000 for the lesson, a game against the computer, or a game
+that shares one screen.
 
-- **From your computer:** `node scripts/play.js` gives you a link that works from
-  anywhere while it runs. On a Mac, double-click `Play Pax Pamir.command`.
+**With friends on their own devices,** one person hosts and the others only open a
+link. Choose one of these, all free:
+
+- **On the same Wi-Fi:** run `node scripts/play.js --home` instead of `npm start`.
+- **Anywhere, from your computer:** `node scripts/play.js` gives you a link that
+  works while it runs. On a Mac, double-click `Play Pax Pamir.command` instead.
+  Windows and Linux need `cloudflared` first, which the guide below explains.
 - **As a Mac app** that does the same in a window of its own.
 - **Always on,** in your own Cloudflare account:
 
