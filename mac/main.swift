@@ -207,10 +207,10 @@ final class App: NSObject, NSApplicationDelegate {
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
     field.placeholderString = "https://"
     let copied = NSPasteboard.general.string(forType: .string) ?? ""
-    if tableLink(copied) != nil { field.stringValue = copied }
+    if tableLink(copied)?.fragment != nil { field.stringValue = copied }
     let alert = NSAlert()
     alert.messageText = "Join a friend's table"
-    alert.informativeText = "Paste the link they sent you."
+    alert.informativeText = "Paste the link they sent you, or the address of a server that is always on."
     alert.accessoryView = field
     alert.addButton(withTitle: "Join")
     alert.addButton(withTitle: "Cancel")
@@ -231,11 +231,11 @@ final class App: NSObject, NSApplicationDelegate {
 
   private func tableLink(_ text: String) -> URL? {
     guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-      ["https", "http"].contains(url.scheme), url.host != nil,
-      let place = url.fragment,
-      ["join=", "seat=", "table="].contains(where: place.hasPrefix)
+      ["https", "http"].contains(url.scheme), url.host != nil
     else { return nil }
-    return url
+    // Without a table it can only be the start page of a server.
+    guard let place = url.fragment else { return url.scheme == "https" ? url : nil }
+    return ["join=", "seat=", "table="].contains(where: place.hasPrefix) ? url : nil
   }
 
   @objc func bringTables() { host?.send("browser") }
