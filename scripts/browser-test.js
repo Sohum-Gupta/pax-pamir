@@ -40,7 +40,10 @@ const KINDS = {
       browserName: "firefox",
       "moz:firefoxOptions": {
         args: ["-headless"],
-        prefs: { "permissions.default.desktop-notification": 1 },
+        prefs: {
+          "permissions.default.desktop-notification": 1,
+          "dom.push.connection.enabled": true, // off under WebDriver
+        },
         ...(BROWSER && { binary: BROWSER }),
       },
     },
