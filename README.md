@@ -6,12 +6,6 @@ by Cole Wehrle about Afghanistan in the 1820s. Three foreign and local coalition
 fight over the country, and you back whichever suits you, for as long as it
 suits you.
 
-### [Play now in your browser](https://sohum-gupta.github.io/pax-pamir/)
-
-Nothing to install and no account. That version is for one device: learn the
-game, play against the computer, or pass the screen around. To play with friends
-on their own devices, [host a table](#play-with-friends).
-
 ![The table in the middle of a game: the map, the market of cards, two rivals along the top, and your own court and hand at the bottom](docs/images/table.webp)
 
 - **Two to five players**, on their own devices, on one shared device, or against
@@ -25,9 +19,9 @@ on their own devices, [host a table](#play-with-friends).
 
 ![The first step of the lesson, which explains the game on the real table](docs/images/lesson.webp)
 
-## Play with friends
+## Play
 
-One person hosts, and everybody else only opens a link. You need
+One person hosts, and friends only open a link. Playing alone works the same way. You need
 [Node.js](https://nodejs.org/) 22.13 or newer, and nothing else:
 
 ```sh
@@ -36,8 +30,9 @@ cd pax-pamir
 npm start
 ```
 
-Open http://localhost:3000, choose **Open a table**, and send the link. This works
-for devices on your own Wi-Fi. For friends elsewhere, choose one of these, all
+Open http://localhost:3000. The lesson and games against the computer start right
+there. For friends, choose **Open a table** and send the link. This works for
+devices on your own Wi-Fi. For friends elsewhere, choose one of these, all
 free:
 
 - **From your computer:** `node scripts/play.js` gives you a link that works from

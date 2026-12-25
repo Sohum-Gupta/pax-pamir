@@ -1,9 +1,7 @@
 # Hosting Pax Pamir
 
-To play on **one device**, alone or passing it around, you need no server: use
-the [browser version](https://sohum-gupta.github.io/pax-pamir/). This page is for
-playing with friends **on their own devices**. One person hosts, and the others
-only open a link.
+One person hosts, and the others only open a link. To play on one device, alone or
+passing it around, [`npm start`](#friends-in-the-same-house) is all you need.
 
 | Way                                              | Good for                         | Costs                       | Online while                |
 | ------------------------------------------------ | -------------------------------- | --------------------------- | --------------------------- |
@@ -141,10 +139,10 @@ your copy of this repository, and it finds the `Dockerfile` by itself. Then:
 
 ## If something goes wrong
 
-| What you see                         | What to do                                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------------------- |
-| `bad option` or `node:sqlite` errors | Node.js is too old. Install 22.13 or newer                                          |
-| "Port 3000 is taken"                 | Close the other program, or pick another port with the `PORT` variable              |
-| "cloudflared is not installed"       | Install it as above. Until then the link works only on your Wi-Fi                   |
-| Friends say the link stopped working | The tunnel got a new address. Send the table's link again: Menu, Players            |
-| No choice to play online             | You are on the browser version, or the page can't reach its server. Reload the page |
+| What you see                         | What to do                                                               |
+| ------------------------------------ | ------------------------------------------------------------------------ |
+| `bad option` or `node:sqlite` errors | Node.js is too old. Install 22.13 or newer                               |
+| "Port 3000 is taken"                 | Close the other program, or pick another port with the `PORT` variable   |
+| "cloudflared is not installed"       | Install it as above. Until then the link works only on your Wi-Fi        |
+| Friends say the link stopped working | The tunnel got a new address. Send the table's link again: Menu, Players |
+| No choice to play online             | The page can't reach its server. Reload the page                         |
