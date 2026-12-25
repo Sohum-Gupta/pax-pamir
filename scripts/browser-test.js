@@ -424,6 +424,18 @@ async function friends() {
 async function alerts() {
   await open("about:blank");
   await open(home);
+  // A browser that never had any.
+  await on("POST", "/execute/async", {
+    script: `const done = arguments[0];
+      localStorage.clear();
+      navigator.serviceWorker.getRegistration("/web/")
+        .then((x) => x?.pushManager.getSubscription())
+        .then((x) => x?.unsubscribe())
+        .then(() => done(), (e) => done(String(e)));`,
+    args: [],
+  });
+  await open("about:blank");
+  await open(home);
   if (which === "chrome")
     await on("POST", "/permissions", {
       descriptor: { name: "notifications" },
@@ -475,25 +487,33 @@ async function alerts() {
     throw new Error(`Waited too long for ${what}`);
   };
   await click('[data-do="alerts:try"]');
+  const said = await until(
+    "the server to send a test",
+    `return ${say} || document.querySelector("#toasts").innerText`,
+    60_000,
+  );
+  if (!said.startsWith("Sent")) throw new Error(`The test: ${said}`);
+  const from = Date.now();
   const first = await shown("the test alert");
+  const wait = Math.round((Date.now() - from) / 1000);
   if (first !== "Alerts work") failures.push(`the test alert said: ${first}`);
   await ask("/start", mine, {});
   await open(`${home}web/manifest.json`); // the game is closed now
   const keys = [mine, key];
-  for (let from = null; ;) {
+  for (let last = null; ;) {
     const { clock } = await ask("", mine);
-    if (from === 1 && clock.actor === 0) break;
-    from = clock.actor;
-    const { view, move } = await ask("", keys[from]);
+    if (last === 1 && clock.actor === 0) break;
+    last = clock.actor;
+    const { view, move } = await ask("", keys[last]);
     const choice = view.decision.choices[0].id;
-    await ask("/move", keys[from], { move, choice });
+    await ask("/move", keys[last], { move, choice });
   }
   const then = Date.now();
   const title = await shown("the turn alert");
   if (!/your turn|needs your answer/.test(title))
     failures.push(`the turn alert said: ${title}`);
   console.log(
-    `  alerts: a test, and "${title}" ${Math.round((Date.now() - then) / 1000)} s after the move`,
+    `  alerts: a test after ${wait} s, and "${title}" ${Math.round((Date.now() - then) / 1000)} s after the move`,
   );
 }
 
@@ -504,7 +524,8 @@ try {
     for (const name of Object.keys(SIZES)) await localGame(name);
   await onlineTable();
   await friends();
-  if (ALERTS) await alerts();
+  for (let i = 0; i < Number(ALERTS ?? 0); i++)
+    await alerts().catch((error) => failures.push(error.message));
 } catch (error) {
   failures.push(error.message);
   await shot("crash").catch(() => {});

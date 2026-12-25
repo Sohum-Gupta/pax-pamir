@@ -4,11 +4,11 @@ addEventListener("install", () => skipWaiting());
 addEventListener("activate", (event) => event.waitUntil(clients.claim()));
 
 addEventListener("push", (event) => {
-  const { table, title, body } = event.data.json();
+  const { table, title, body, tag = table } = event.data.json();
   event.waitUntil(
     registration.showNotification(title, {
       body,
-      tag: table, // a newer alert about a table takes the old one's place
+      tag, // a newer alert about a table takes the old one's place
       renotify: true,
       icon: "art/icon-192.png",
       badge: "art/badge.png",

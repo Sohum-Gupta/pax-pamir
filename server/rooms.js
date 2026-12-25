@@ -463,11 +463,12 @@ export function openRooms(
     });
   }
   /** Says only what everybody at the table knows. */
-  async function alertSeat(room, p, { title }, only = null) {
+  async function alertSeat(room, p, { title, tag }, only = null) {
     const others = room.seats.filter((_, q) => q !== p).map((x) => x.name);
     const message = {
       table: room.id,
       title,
+      tag,
       body: `Pax Pamir with ${others.join(", ") || "nobody yet"}`,
     };
     const here = address();
@@ -977,8 +978,9 @@ export function openRooms(
     /** Sends an alert to one browser now, and says how that went. */
     async testAlert(id, key, { endpoint }) {
       const { room, p } = enter(id, key);
-      const title = "Alerts work";
-      return { result: await alertSeat(room, p, { title }, `${endpoint}`) };
+      // Its own tag, or the open table would put it away at once.
+      const test = { title: "Alerts work", tag: "test" };
+      return { result: await alertSeat(room, p, test, `${endpoint}`) };
     },
     close() {
       clearInterval(heartbeat);
