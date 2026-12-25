@@ -52,6 +52,16 @@ import {
   pointAt,
 } from "./lesson.js";
 import { asksHTML, openDoor } from "./door.js";
+import {
+  alertState,
+  alertsHTML,
+  clearAlerts,
+  enroll,
+  onHomeScreen,
+  tryOut,
+  turnOff,
+  turnOn,
+} from "./alerts.js";
 import { api, hosted, keepSeat, listen, mySeats, newKey } from "./net.js";
 import {
   callBack,
@@ -762,6 +772,7 @@ const menuSheet = () =>
         : room
           ? button("replay", "Replay the game") +
             button("timers", "Clock") +
+            button("alerts", "Alerts") +
             button("players", "Players") +
             button("device", "Play on another device") +
             button("record", "Save a game record") +
@@ -850,6 +861,7 @@ function startScreen() {
   cover(`${TITLE}
     ${going ? `<h2>${tables.length ? "Your tables" : "Welcome back"}</h2>${going}` : ""}
     ${learnHTML()}
+    ${onHomeScreen() ? `<h2>Open a link</h2><form id="link-in"><p>Links you get open in your browser. To play here, copy the link and paste it.</p><div class="seat"><input id="pasted" aria-label="Link to a table" placeholder="Link to a table" required autocomplete="off"><button class="btn go">Open</button></div><p role="alert"></p></form>` : ""}
     <h2>Play online</h2>
     <form id="host"><p>Open a table, send your friends the link, and play from your own devices. The computer can fill empty seats.</p>
     <div class="seat"><input id="myname" aria-label="Your name" placeholder="Your name" maxlength="14" required autocomplete="nickname" value="${esc(name)}"><button class="btn go">Open a table</button></div>
@@ -1059,6 +1071,8 @@ function sit(id, key, invite = null) {
     `<h1>Pax Pamir</h1><p>Finding your table.</p><div class="acts">${button("home", "Back")}</div>`,
   );
   line = { id, key, down: null, sending: 0 };
+  enroll(line);
+  clearAlerts(id);
   line.stop = listen(id, key, {
     onRoom: arrive,
     onLine(down) {
@@ -1163,6 +1177,7 @@ function arrive(next) {
     if (!old) unpack();
     return cover(lobbyHTML(room, invitation()), "lobby");
   }
+  clearAlerts(room.id);
   hearChat(old);
   if (room.status === "lesson") return arriveLesson(old);
   if (lesson) {
@@ -1323,6 +1338,15 @@ async function keepScreenOn() {
 }
 document.addEventListener("pointerdown", () => (lively = Date.now()));
 document.addEventListener("visibilitychange", keepScreenOn);
+document.addEventListener(
+  "visibilitychange",
+  () => line && clearAlerts(line.id),
+);
+// Somebody chose an alert while the game was open.
+navigator.serviceWorker?.addEventListener("message", ({ data }) => {
+  const kept = mySeats()[data.table];
+  if (kept && line?.id !== data.table) sit(data.table, kept.key);
+});
 setInterval(keepScreenOn, 5000);
 
 function hearChat(old) {
@@ -1412,6 +1436,13 @@ const FORMS = {
     keepSeat(made.room.id, { key: made.key, invite: made.invite });
     sit(made.room.id, made.key);
   },
+  "link-in"(form) {
+    const link = form.querySelector("#pasted").value;
+    const [hash] = link.match(/#(join|seat)=\w+\.[\w-]+/) ?? [];
+    if (!hash) throw new Error("That is not a link to a table.");
+    showHash(hash.slice(1));
+    route();
+  },
   async join(form) {
     const name = form.querySelector("#myname").value.trim();
     remember(name);
@@ -1466,10 +1497,27 @@ function route() {
     return sit(id, secret);
   }
   const invite = what === "join" ? secret : null;
+  // The icon on an iPhone's Home Screen starts here, always with the first seat
+  // it had. Its storage is its own, not the browser's.
+  if (what === "home" && secret && !openedBefore()) {
+    keepSeat(id, { key: secret });
+    return sit(id, secret);
+  }
   if (kept) return sit(id, kept.key, invite);
   if (invite) return visit(id, invite);
   showHash("");
   startScreen();
+}
+const OPENED = "pax-pamir-opened";
+/** Whether this icon was opened before, so that a seat given up stays so. */
+function openedBefore() {
+  try {
+    const before = localStorage.getItem(OPENED) !== null;
+    localStorage.setItem(OPENED, "yes");
+    return before;
+  } catch {
+    return false;
+  }
 }
 /** Stands at the door of a table with its invitation. */
 function visit(id, invite) {
@@ -1495,6 +1543,31 @@ function tab(name) {
     b.setAttribute("aria-pressed", b.dataset.do === `tab:${name}`);
 }
 
+const redrawAlerts = async (work) => {
+  try {
+    await work(line);
+    if ($("#alerts-oops")) DO.alerts();
+  } catch (error) {
+    const oops = $("#alerts-oops");
+    if (oops) oops.textContent = error.message;
+    else toast(error.message, { bad: true });
+  }
+};
+const ALERTS = {
+  on: () => redrawAlerts(turnOn),
+  off: () => redrawAlerts(turnOff),
+  try: () =>
+    redrawAlerts(async (from) => {
+      const result = await tryOut(from);
+      if (result !== "sent")
+        throw new Error(
+          "The alert could not be sent. Turn alerts off and on again.",
+        );
+      toast(
+        "Sent. If nothing appears, look whether this device lets the browser show notifications.",
+      );
+    }),
+};
 const DO = {
   choose,
   tab,
@@ -1575,6 +1648,19 @@ const DO = {
     const time = seconds && { seconds: Number(seconds), seat: Number(p) };
     if ((await send("timer", { op, ...time })) && $("#limits"))
       $("#limits").innerHTML = timerFormHTML(room.clock.config);
+  },
+  alerts(what) {
+    if (what) return ALERTS[what]();
+    // On an iPhone, the icon they add now opens this address: their seat.
+    const adding = alertState() === "home";
+    if (adding && !/^#home=/.test(location.hash)) {
+      const back = location.hash.slice(1);
+      const from = line;
+      showHash(`home=${from.id}.${from.key}`);
+      const restore = () => line === from && showHash(back);
+      $("#sheet").addEventListener("close", restore, { once: true });
+    }
+    sheet(alertsHTML(), { then: () => {} });
   },
   players: () => sheet(playersHTML(room, invitation())),
   again: () => line?.stop.again(),
@@ -1889,7 +1975,7 @@ function drawMute() {
 buildBoard($("#map"));
 tab("market");
 window.addEventListener("hashchange", route);
-const expected = /^#(join|table|seat)=/.test(location.hash);
+const expected = /^#(join|table|seat|home)=/.test(location.hash);
 online = await hosted(expected);
 if (!online && expected)
   cover(

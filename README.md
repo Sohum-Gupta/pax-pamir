@@ -84,17 +84,29 @@ There are no accounts. A seat is a secret key kept in the player's browser, and
 stores only a hash of each key, and sends each seat only what it may see. The
 saved file does hold every hand and the deck, so keep it private.
 
+**Alerts** in the menu or before the game turns on a notification for when the
+table waits for you and you are not looking at it, also with the game closed.
+Each browser turns them on for itself. On an iPhone or iPad, that takes adding
+the game to the Home Screen first, and the window says how. Alerts come through
+the browser maker's own free service, encrypted, and name only the players. The
+server makes its own signing key on first use and keeps it with the saved
+tables. They need an `https` address, so not plain Wi-Fi, and the Mac app shows
+its mark in the Dock instead.
+
 | File              | What it does                                          |
 | ----------------- | ----------------------------------------------------- |
 | `server/app.js`   | The web server for a computer                         |
 | `server/rooms.js` | Seats, moves, computer seats and what the host may do |
 | `server/api.js`   | The JSON API, shared by every kind of host            |
 | `cloud/worker.js` | The game on Cloudflare                                |
+| `server/push.js`  | Encrypts, signs and sends turn alerts                 |
 | `server/clock.js` | Turn limits, time banks and running out of time       |
 | `server/store.js` | Saved tables, chat and replays, in SQLite             |
 | `scripts/play.js` | Hosts from this computer, with a public address       |
 | `web/net.js`      | The browser's live connection, and the seats it holds |
 | `web/door.js`     | Joining by link, and getting back into a lost seat    |
+| `web/alerts.js`   | Turning alerts on and off in this browser             |
+| `web/sw.js`       | Shows alerts while the game is closed                 |
 | `web/online.js`   | Lobby, clock, chat, replay and players screens        |
 
 ## The computer players

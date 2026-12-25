@@ -91,7 +91,6 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
   let abort = null;
   let retry = 0;
   let down = null;
-  let hidden = 0;
 
   const isDown = (is) => {
     down = is ? (down ?? Date.now()) : null;
@@ -108,7 +107,9 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
         // Without a line to rely on, ask for an answer at once.
         const from = attempt || down ? "" : since;
         const signal = patience(from ? PATIENCE : 10_000, mine.signal);
-        const next = await once(`rooms/${id}/wait?since=${from}`, {
+        // The server sends alerts only to somebody who is not looking.
+        const eyes = document.hidden ? "&hidden" : "";
+        const next = await once(`rooms/${id}/wait?since=${from}${eyes}`, {
           key,
           signal,
         });
@@ -138,12 +139,9 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
     abort?.abort();
     ask();
   };
+  // Asking again when the page is hidden or shown also tells the server so.
   // A phone that was locked, or changed from Wi-Fi to its own network, can hold
   // a dead line without noticing.
-  const seen = () => {
-    if (document.hidden) hidden = Date.now();
-    else if (hidden && Date.now() - hidden > 2000) again();
-  };
   // Browsers also report every change of speed. Only a new kind of line counts.
   let kind = navigator.connection?.type;
   const moved = () => {
@@ -161,7 +159,7 @@ export function listen(id, key, { onRoom, onLine, onGone }) {
     beat = now;
   }, 3000);
   const ears = [
-    [document, "visibilitychange", seen],
+    [document, "visibilitychange", again],
     [window, "online", again],
     [window, "offline", lost],
     [window, "pageshow", back],
