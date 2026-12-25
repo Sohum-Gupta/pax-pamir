@@ -219,13 +219,14 @@ test("an alert reaches the player whose turn it is, and only a browser can read 
 });
 
 test("nobody is alerted while they look, but they are once they leave", async () => {
-  const t = await table();
+  // Long enough that a busy machine still leaves before the alert is due.
+  const t = await table({ alertAfter: { away: 30, here: 1000 } });
   const p = 1 - (await first(t));
   await t.alerts(p, browser());
   let leave = t.open(p);
   await sleep(20);
   while ((await t.move()) !== p);
-  await sleep(200);
+  await sleep(1200);
   assert.equal(t.sent.length, 0);
   while ((await t.move()) === p);
   while ((await t.move()) !== p);
@@ -241,7 +242,7 @@ test("nobody is alerted while they look, but they are once they leave", async ()
 });
 
 test("an alert survives a restart, and a turn that ended needs none", async () => {
-  const t = await table();
+  const t = await table({ alertAfter: { away: 400, here: 400 } });
   const p = 1 - (await first(t));
   await t.alerts(p, browser());
   while ((await t.move()) !== p);
@@ -250,6 +251,7 @@ test("an alert survives a restart, and a turn that ended needs none", async () =
   while ((await t.move()) === p);
   while ((await t.move()) !== p);
   while ((await t.move()) === p); // at once
+  await sleep(500);
   await sentIs(t, 1);
   t.close();
 });
