@@ -15,6 +15,7 @@ import {
   hostageBribe,
   influence,
   isFavored,
+  isWakhan,
   openGifts,
   rulerOf,
 } from "./state.js";
@@ -90,7 +91,8 @@ export function facts(s) {
       cylinders: countInPlay(s, cylinders(p)),
       influence: influence(s, p),
       loyalLead: 0,
-      dominant: coalition && coalition === pl.loyalty ? 1 : 0,
+      dominant:
+        coalition && (coalition === pl.loyalty || isWakhan(s, p)) ? 1 : 0,
       purse: Math.min(pl.rupees, 2),
       savings: Math.max(0, Math.min(pl.rupees, 6) - 2),
       riches: Math.max(0, pl.rupees - 6),

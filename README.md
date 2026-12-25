@@ -5,7 +5,8 @@ friends. Non-commercial, and not affiliated with or endorsed by the publisher.
 See [CREDITS.md](CREDITS.md) for the designers, sources and licenses.
 
 Two to five players, each on their own device, on one shared device, or against
-the computer. All 100 court cards and all 16 events work.
+the computer. All 100 court cards and all 16 events work, and so does Wakhan, the
+automated opponent from the rulebook, for one or two players.
 
 ```sh
 npm start                 # the table, at http://localhost:3000
@@ -118,6 +119,39 @@ as any attentive player can, since cards are bought face up.
 | `scripts/train.js` | Practice games, and fitting those weights to their results    |
 | `scripts/duel.js`  | Measures one level against another, and how long it thinks    |
 
+## Wakhan
+
+Wakhan is the publisher's own opponent for solo and two-player games, designed
+by Richard Wilkins. She follows a deck of 24 cards instead of planning, is loyal
+to all three coalitions at once, and takes the first turn. On one device, choose
+**You against Wakhan** or give her any seat. Online, the host adds her in the
+lobby. She plays against one or two others, who may be computer players. Her
+panel lists what her card tells her to try, and a tap on it shows the whole card.
+
+| File             | What it does                                                  |
+| ---------------- | ------------------------------------------------------------- |
+| `data/wakhan.js` | Her 24 cards                                                  |
+| `game/wakhan.js` | What she does next, and her answers to the engine's questions |
+
+On her turn the engine offers exactly one choice at a time, so she needs no
+special treatment anywhere else: `pickMove` returns it, whatever the level.
+
+Where her rules leave something open, we decided:
+
+- "Left" is the next player clockwise, for the red arrow too.
+- She moves armies only. An army that has moved stays put for the rest of that
+  action. She compares her armies with all tribes at the destination, as long as
+  a rival has one there.
+- In battle she removes only what belongs to rivals: their tribes, and blocks of
+  the coalitions they serve.
+- She taxes one player until nothing is left to take, then the next.
+- "Net the most rupees" has to be more than none. Leverage counts if she can pay
+  the bribe to play the card.
+- She answers Rumor and Other Persuasive Methods with the player the red arrow
+  means, Pashtunwali Values with the suit that is already favored, and Rebuke
+  with the first region on her card where a rival has tribes or armies.
+- Nobody can offer her less than the full bribe.
+
 ## The Mac app
 
 `mac/build.sh` puts Pax Pamir in `~/Applications`: the same table in a window of
@@ -198,6 +232,7 @@ A client only ever sends back the `id` of a choice it was offered. Send clients
 | ----------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | `openHands`             | `false`, `true`      | Show every hand to every player                                                                                                           |
 | `spyTrack`              | `rulebook`, `online` | How courts join for spies with 3 or more players: as the rulebook's Move example draws it, or as Rally the Troops and Board Game Arena do |
+| `wakhan`                | none, or a seat      | Which seat, counted from 0, Wakhan takes. For 2 or 3 seats                                                                                |
 | `claimTaxesEmptyCourts` | `false`, `true`      | Let Claim of Ancient Lineage tax a player with no court cards                                                                             |
 
 ## Rulings the rulebook leaves open

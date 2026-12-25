@@ -1,4 +1,5 @@
 // Questions about a game state. Nothing in this file changes the state.
+import { WAKHAN_CARDS } from "../data/wakhan.js";
 import {
   BLOCKS_PER_COALITION,
   BORDERS,
@@ -93,6 +94,23 @@ export function placeable(s, owner) {
     : all.filter((id) => !s.turn.placed.includes(id));
 }
 
+// ---- Wakhan, the automated opponent
+export const isWakhan = (s, p) => s.wakhan?.seat === p;
+/** The card that steers her now, or null before her first turn. */
+export const aiCard = (s) => WAKHAN_CARDS[s.wakhan.seen.at(-1) - 1] ?? null;
+/** What the arrows find on the back of her next card: row 0 is the top. */
+export function aiArrows(s) {
+  const { red, black } = aiCard(s);
+  const { rows, columns } = WAKHAN_CARDS[s.wakhan.deck[0] - 1];
+  return { row: rows[red] === "top" ? 0 : 1, column: columns[black] };
+}
+/** Whose blocks a seat uses. Wakhan leans to a coalition nobody else serves. */
+export function loyaltyOf(s, p) {
+  if (!isWakhan(s, p)) return s.players[p].loyalty;
+  const taken = s.players.map((pl) => pl.loyalty);
+  return aiCard(s)?.loyalties.find((c) => !taken.includes(c)) ?? null;
+}
+
 // ---- Courts
 export const courtOwner = (s, card) =>
   s.players.findIndex((pl) => pl.court.includes(card));
@@ -127,7 +145,11 @@ export function rulerOf(s, region) {
     COALITIONS.map((c) => [c, countAt(s, c, region)]),
   );
   const strength = s.players.map(
-    (pl, p) => tribesIn(s, p, region) + (armies[pl.loyalty] ?? 0),
+    (pl, p) =>
+      tribesIn(s, p, region) +
+      (isWakhan(s, p)
+        ? Math.max(...Object.values(armies))
+        : (armies[pl.loyalty] ?? 0)),
   );
   const ruler = strength.findIndex(
     (n, p) =>
@@ -239,9 +261,9 @@ export const openGifts = (s, p) =>
 // ---- Movement
 /** Regions a piece loyal to `p` can enter from `region` in one move. */
 export function landMoves(s, p, region) {
-  const free = has(s, p, "movesWithoutRoads");
+  const free = has(s, p, "movesWithoutRoads") || isWakhan(s, p);
   return bordersOf(region)
-    .filter((b) => free || countAt(s, s.players[p].loyalty, b))
+    .filter((b) => free || countAt(s, loyaltyOf(s, p), b))
     .map((b) => across(b, region));
 }
 /**
@@ -278,7 +300,7 @@ export function spyMoves(s, p, card) {
   return track.filter((id) => reached.has(id));
 }
 export function moveOptions(s, p) {
-  const { loyalty } = s.players[p];
+  const loyalty = loyaltyOf(s, p);
   const movers = [["army", loyalty]];
   if (active(s, "nationalism", p)) movers.push(["tribe", cylinders(p)]);
   const land = movers.flatMap(([kind, owner]) =>
@@ -317,14 +339,14 @@ export const betrayable = (s, p) =>
 export function battleStrength(s, p, site) {
   if (site.startsWith("card:")) return countAt(s, cylinders(p), site);
   return (
-    countAt(s, s.players[p].loyalty, site) +
+    countAt(s, loyaltyOf(s, p), site) +
     (active(s, "nationalism", p) ? tribesIn(s, p, site) : 0)
   );
 }
 /** Enemy pieces `p` may remove at a site, grouped by owner and place. */
 export function battleTargets(s, p, site) {
   const rivals = s.players.map((_, q) => q).filter((q) => q !== p);
-  const loyalty = s.players[p].loyalty;
+  const loyalty = loyaltyOf(s, p);
   const groups = site.startsWith("card:")
     ? rivals
         .filter((q) => !has(s, q, "spiesSafeInBattle"))
@@ -355,7 +377,16 @@ export const battleSites = (s, p) =>
   );
 
 // ---- Scoring
-export function influence(s, p) {
+/**
+ * A seat's influence. Wakhan is loyal to all coalitions, but only patriots and
+ * prizes of one count at a time: the dominant one, or else her best.
+ */
+export function influence(s, p, coalition = dominantCoalition(s)) {
+  const wakhan = isWakhan(s, p);
+  if (wakhan && !coalition)
+    return Math.max(...COALITIONS.map((c) => influence(s, p, c)));
+  // Everybody else's patriots and prizes are always of one coalition.
+  const counts = (c) => !wakhan || c === coalition;
   const { court, prizes } = s.players[p];
   const giftWorth = active(s, "embarrassment-of-riches")
     ? 0
@@ -364,11 +395,12 @@ export function influence(s, p) {
       : 1;
   const patriots = s.lasting.some((e) => e.key === "rumor" && e.target === p)
     ? 0
-    : court.filter((id) => CARDS[id].patriot).length;
+    : court.filter((id) => CARDS[id].patriot && counts(CARDS[id].patriot))
+        .length;
   return (
     1 +
     patriots +
-    prizes.length +
+    prizes.filter((id) => counts(CARDS[id].prize)).length +
     giftWorth * (GIFTS.length - openGifts(s, p).length)
   );
 }
@@ -404,7 +436,7 @@ export function checkNow(s, final = checksLeft(s) <= 1) {
   const scores = s.players.map((pl, p) =>
     !coalition
       ? countInPlay(s, cylinders(p))
-      : pl.loyalty === coalition
+      : pl.loyalty === coalition || isWakhan(s, p)
         ? influence(s, p)
         : null,
   );

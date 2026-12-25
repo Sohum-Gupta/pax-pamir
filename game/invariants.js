@@ -9,7 +9,7 @@ import {
   GIFTS,
   REGIONS,
 } from "./data.js";
-import { countAt, cylinders, ownerOf, sum } from "./state.js";
+import { countAt, cylinders, isWakhan, ownerOf, sum } from "./state.js";
 
 export function assertInvariants(s) {
   const fail = (text) => {
@@ -69,9 +69,10 @@ export function assertInvariants(s) {
   const leaving = s.pending
     .filter((t) => t.type === "discardCourt")
     .map((t) => t.card);
-  for (const pl of players)
+  for (const [p, pl] of players.entries())
     for (const id of pl.court)
       if (
+        !isWakhan(s, p) &&
         CARDS[id].patriot &&
         CARDS[id].patriot !== pl.loyalty &&
         !leaving.includes(id)
@@ -79,6 +80,13 @@ export function assertInvariants(s) {
         fail(`disloyal patriot ${id}`);
   for (const id of s.leveraged)
     if (!court.includes(id)) fail(`leverage without card ${id}`);
+
+  if (s.wakhan) {
+    const { deck, seen, seat } = s.wakhan;
+    if (!deck.length || new Set([...deck, ...seen]).size !== 24)
+      fail("Wakhan's cards do not add up");
+    if (players[seat].hand.length) fail("Wakhan holds cards");
+  }
 
   if (s.turn.actions < 0) fail("negative actions");
   if (s.phase !== "over" && !s.pending.length) fail("nobody can act");

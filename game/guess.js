@@ -2,6 +2,7 @@
 // face up, so the hands follow from the public log. The deck does not, but the
 // rules say how it was built, so a likely one can be dealt from the cards that
 // have not turned up yet.
+import { WAKHAN_CARDS } from "../data/wakhan.js";
 import { CARDS, CHECKS, COURT_CARDS, EVENTS } from "./data.js";
 
 /** The cards of rival `q` that seat `p` can name, from purchases and swaps. */
@@ -34,6 +35,18 @@ function shuffled(list, rng) {
     [out[i], out[j]] = [out[j], out[i]];
   }
   return out;
+}
+
+/** Wakhan's cards in some order. Everybody sees the back of the next one. */
+function guessWakhan(wakhan, rng) {
+  const back = (id) => {
+    const { rows, columns } = WAKHAN_CARDS[id - 1];
+    return `${rows} ${columns}`;
+  };
+  const sorted = [...wakhan.deck].sort((a, b) => a - b);
+  const deck = shuffled(sorted, rng);
+  const next = deck.findIndex((id) => back(id) === back(wakhan.deck[0]));
+  return { ...wakhan, deck: [...deck.splice(next, 1), ...deck] };
 }
 
 /**
@@ -88,6 +101,7 @@ export function imagine(s, p, rng) {
   return {
     ...s,
     players: s.players.map((pl, q) => ({ ...pl, hand: hands[q] })),
+    ...(s.wakhan && { wakhan: guessWakhan(s.wakhan, rng) }),
     deck,
     unused: [...court, ...events, ...checks],
     rng: 1,
