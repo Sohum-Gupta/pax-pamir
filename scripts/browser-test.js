@@ -462,6 +462,10 @@ async function alerts() {
     return answer.json();
   };
   const { key } = await ask("/join", null, { invite, name: "Friend" });
+  await until(
+    "the friend",
+    'return document.querySelector("#cover").innerText.includes("Friend")',
+  );
   await click("[data-do=alerts]");
   await sleep(400);
   await click('[data-do="alerts:on"]');
@@ -486,6 +490,23 @@ async function alerts() {
     }
     throw new Error(`Waited too long for ${what}`);
   };
+  // Whether this browser, without a screen, keeps any notification at all.
+  const keeps = await on("POST", "/execute/async", {
+    script: `const done = arguments[0];
+      (async () => {
+        const x = await navigator.serviceWorker.getRegistration("/web/");
+        await x.showNotification("probe", { tag: "probe" });
+        const out = [];
+        for (const ms of [0, 300, 1000]) {
+          await new Promise((r) => setTimeout(r, ms));
+          out.push((await x.getNotifications()).length);
+        }
+        for (const n of await x.getNotifications()) n.close();
+        return out.join();
+      })().then(done, (e) => done(String(e)));`,
+    args: [],
+  });
+  console.log(`  (a notification of its own stays: ${keeps})`);
   await click('[data-do="alerts:try"]');
   const said = await until(
     "the server to send a test",
