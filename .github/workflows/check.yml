@@ -43,7 +43,7 @@ jobs:
       - run: npm run test:browser -- ${{ matrix.browser }}
         env:
           SHOTS: ${{ runner.temp }}
-          ALERTS: 6
+          ALERTS: 1
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

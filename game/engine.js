@@ -36,9 +36,18 @@ import {
 import { has, hooks } from "./abilities.js";
 import { EVENT_RULES } from "./events.js";
 import {
+  answer,
+  canPlay,
+  drawCard,
+  newDeck,
+  nextStep,
+  sideToPlay,
+} from "./wakhan.js";
+import {
   RuleError,
   active,
   actorOf,
+  aiCard,
   battleSites,
   battleStrength,
   battleTargets,
@@ -55,6 +64,8 @@ import {
   hostageBribe,
   inPlay,
   isFavored,
+  isWakhan,
+  loyaltyOf,
   marketSlots,
   moveOptions,
   openGifts,
@@ -106,12 +117,20 @@ function shuffle(s, list) {
 export function createGame(names, options = {}, seed = Date.now() >>> 0) {
   if (!Array.isArray(names) || names.length < 2 || names.length > 5)
     throw new RuleError("Pax Pamir needs 2 to 5 players.");
-  for (const key of Object.keys(options))
+  // `wakhan` is the seat of the automated opponent, against one or two others.
+  const { wakhan = null, ...house } = options;
+  for (const key of Object.keys(house))
     if (!(key in DEFAULT_OPTIONS))
       throw new RuleError(`Unknown option: ${key}`);
+  if (wakhan !== null) {
+    if (!Number.isInteger(wakhan) || !(wakhan in names))
+      throw new RuleError("Wakhan needs a seat at the table.");
+    if (names.length > 3)
+      throw new RuleError("Wakhan plays against one or two others.");
+  }
   const s = {
     version: SAVE_VERSION,
-    options: { ...DEFAULT_OPTIONS, ...options },
+    options: { ...DEFAULT_OPTIONS, ...house },
     rng: seed >>> 0,
     phase: "setup",
     favored: "political",
@@ -162,10 +181,16 @@ export function createGame(names, options = {}, seed = Date.now() >>> 0) {
   s.unused = [...court, ...events].sort((a, b) => a - b);
   for (let col = 0; col < COLUMNS; col++)
     for (const row of s.market) row[col].card = s.deck.shift();
-  const order = seatsFrom(s, random(s, names.length));
+  // Wakhan sits to the right of whoever chooses last, and goes first.
+  if (wakhan !== null)
+    s.wakhan = { seat: wakhan, deck: newDeck((x) => shuffle(s, x)), seen: [] };
+  const order = seatsFrom(
+    s,
+    wakhan === null ? random(s, names.length) : (wakhan + 2) % names.length,
+  );
   s.pending = [
-    ...order.map((p) => ({ type: "loyalty", p })),
-    { type: "startTurn", p: order.at(-1) },
+    ...order.filter((p) => p !== wakhan).map((p) => ({ type: "loyalty", p })),
+    { type: "startTurn", p: wakhan ?? order.at(-1) },
   ];
   assertInvariants(s);
   return s;
@@ -276,6 +301,13 @@ function pump(s) {
     }
     const asked = task.ask(s, t);
     const { choices, auto } = asked;
+    // Wakhan stops before each of her steps, and answers all else at once.
+    if (isWakhan(s, t.p) && t.type !== "wakhan") {
+      const choice = answer(s, t, choices);
+      s.pending.shift();
+      if (choice) task.choose(s, t, choice);
+      continue;
+    }
     if (choices.length > 1 || (choices.length && !auto)) {
       s.asked = asked;
       return;
@@ -345,7 +377,7 @@ function checkTribes(s, p, region) {
 
 function changeLoyalty(s, p, loyalty) {
   const pl = s.players[p];
-  if (pl.loyalty === loyalty) return;
+  if (pl.loyalty === loyalty || isWakhan(s, p)) return;
   pl.loyalty = loyalty;
   log(s, `${name(s, p)} is now loyal to the ${title(loyalty)} coalition.`, {
     p,
@@ -376,6 +408,30 @@ function payBribe(s, t, amount) {
   push(s, ...t.then);
 }
 
+/** What follows a turn: discards, events, new cards and the next player. */
+const endTurn = (s, p) =>
+  push(
+    s,
+    { type: "trimCourt", p },
+    { type: "trimHand", p },
+    { type: "discardEvents" },
+    { type: "refill" },
+    { type: "startTurn", p: seatsFrom(s, p)[1] },
+  );
+/** Wakhan keeps no hand: whatever she gets she plays, in any order. */
+const playAll = (s) => {
+  if (!s.wakhan) return;
+  const { seat } = s.wakhan;
+  push(
+    s,
+    ...shuffle(s, [...s.players[seat].hand]).map((card) => ({
+      type: "wakhanPlay",
+      p: seat,
+      card,
+    })),
+  );
+};
+
 const done = (label = "Done") => ({ id: "done", label });
 const ACTION_LABELS = {
   tax: (rank) => `Tax up to ${rupees(rank)}`,
@@ -404,7 +460,7 @@ function actionCost(s, p, action) {
   if (action === "build")
     return afford(
       2,
-      buildPlaces(s, p).length && placeable(s, pl.loyalty).length,
+      buildPlaces(s, p).length && placeable(s, loyaltyOf(s, p)).length,
     );
   if (action === "move") return afford(0, moveOptions(s, p).length);
   if (action === "betray") return afford(2, betrayable(s, p).length);
@@ -517,10 +573,20 @@ const TASKS = {
       s.phase = "turn";
       s.turn = freshTurn(p);
       log(s, `${name(s, p)}'s turn.`, { p, start: true });
-      push(s, ...hooks(s, p, "startOfTurn").flatMap((h) => h.value(p)), {
-        type: "main",
-        p,
-      });
+      const wakhan = isWakhan(s, p);
+      if (wakhan) {
+        drawCard(s, (x) => shuffle(s, [...x]));
+        log(
+          s,
+          `${name(s, p)} draws a card and leans to the ${title(loyaltyOf(s, p))} coalition.`,
+          { p, wakhan: aiCard(s).id },
+        );
+      }
+      push(
+        s,
+        ...hooks(s, p, "startOfTurn").flatMap((h) => h.value(p)),
+        wakhan ? { type: "wakhan", p, next: 0 } : { type: "main", p },
+      );
     },
   },
 
@@ -580,15 +646,7 @@ const TASKS = {
           `${name(s, p)} ends the turn${s.turn.actions === 2 ? " without using an action" : ""}.`,
           { p },
         );
-        push(
-          s,
-          { type: "trimCourt", p },
-          { type: "trimHand", p },
-          { type: "discardEvents" },
-          { type: "refill" },
-          { type: "startTurn", p: seatsFrom(s, p)[1] },
-        );
-        return;
+        return endTurn(s, p);
       }
       push(s, t);
       if (c.id.startsWith("buy:")) return buy(s, p, c.card);
@@ -610,6 +668,64 @@ const TASKS = {
     },
   },
 
+  // ---- Wakhan's turn, one step at a time. See wakhan.js.
+  wakhan: {
+    ask: (s, t) => ({ title: "Wakhan's turn.", choices: [nextStep(s, t)] }),
+    choose(s, t, c) {
+      const { p } = t;
+      if (c.id === "end") {
+        log(s, `${name(s, p)} ends the turn.`, { p });
+        return endTurn(s, p);
+      }
+      push(s, { type: "wakhan", p, next: c.next, bonus: !!c.bonus });
+      if (!c.action) {
+        buy(s, p, c.card);
+        if (!CARDS[c.card].event)
+          push(s, { type: "wakhanPlay", p, card: c.card });
+        return;
+      }
+      const { card, action, site } = c;
+      const use = { type: "useCard", p, card, action, site };
+      if (!c.bribe) return push(s, use);
+      push(s, {
+        type: "bribe",
+        p,
+        ...c.bribe,
+        card,
+        action,
+        reserve: c.cost,
+        then: [use],
+      });
+    },
+  },
+  /** Plays a card she just got. Buying and playing is one action together. */
+  wakhanPlay: {
+    run(s, { p, card }) {
+      if (!canPlay(s, card)) {
+        log(s, `${name(s, p)} cannot pay the bribe.`, { p });
+        return discardAny(s, p, { card, from: "hand" });
+      }
+      const play = {
+        type: "playCard",
+        p,
+        card,
+        side: sideToPlay(s),
+        free: true,
+      };
+      const bribe = playBribe(s, p, card);
+      if (!bribe) return push(s, play);
+      push(s, {
+        type: "bribe",
+        p,
+        ...bribe,
+        card,
+        action: null,
+        reserve: 0,
+        then: [play],
+      });
+    },
+  },
+
   // ---- Bribes. A lower offer needs the other player's agreement. Once turned
   // down, only a better offer can be made for the same thing this turn.
   bribe: {
@@ -624,8 +740,10 @@ const TASKS = {
         });
       if (active(s, "courtly-manners", t.p))
         choices.push({ id: "skip", label: "Courtly Manners: pay nothing" });
+      // Wakhan does not bargain.
+      const most = isWakhan(s, t.to) ? 0 : t.amount;
       const least = (s.turn.refused[bribeKey(t)] ?? -1) + 1;
-      for (let n = least; n < t.amount && n <= spare; n++)
+      for (let n = least; n < most && n <= spare; n++)
         choices.push({
           id: `offer:${n}`,
           label: n ? `Offer ${rupees(n)}` : "Ask to waive the bribe",
@@ -681,27 +799,28 @@ const TASKS = {
 
   // ---- Playing a card
   playCard: {
-    run(s, { p, card, side }) {
+    run(s, { p, card, side, free }) {
       const { hand, court } = s.players[p];
-      s.turn.actions--;
+      if (!free) s.turn.actions--;
       removeFrom(hand, card);
       if (side === "left") court.unshift(card);
       else court.push(card);
       log(s, `${name(s, p)} plays ${cardName(card)}.`, { p, card, side });
       push(
         s,
-        ...CARDS[card].impactIcons.map((icon) => ({
+        ...CARDS[card].impactIcons.map((icon, i, all) => ({
           type: "impact",
           p,
           card,
           icon,
+          nth: all.slice(0, i).filter((x) => x === icon).length,
         })),
       );
       if (CARDS[card].patriot) changeLoyalty(s, p, CARDS[card].patriot);
     },
   },
   impact: {
-    run(s, { p, card, icon }) {
+    run(s, { p, card, icon, nth }) {
       // Paying off old leverage can cost a player the card they just played.
       if (!s.players[p].court.includes(card)) return;
       if (icon === "leverage") {
@@ -710,7 +829,13 @@ const TASKS = {
         log(s, `${name(s, p)} takes 2 rupees in leverage.`, { p, card });
       } else if (icon.startsWith("favored-")) setFavored(s, icon.slice(8));
       else
-        push(s, { type: "place", p, kind: icon, region: CARDS[card].region });
+        push(s, {
+          type: "place",
+          p,
+          kind: icon,
+          region: CARDS[card].region,
+          nth,
+        });
     },
   },
   place: {
@@ -731,7 +856,7 @@ const TASKS = {
 
   // ---- Card actions
   useCard: {
-    run(s, { p, card, action }) {
+    run(s, { p, card, action, site }) {
       s.turn.used.push(card);
       const bonus = isFavored(s, p, card);
       if (!bonus) s.turn.actions--;
@@ -745,7 +870,7 @@ const TASKS = {
         },
       );
       const { rank } = CARDS[card];
-      push(s, { type: action, p, left: rank });
+      push(s, { type: action, p, left: rank, ...(site && { site }) });
     },
   },
   tax: {
@@ -781,7 +906,7 @@ const TASKS = {
         `${name(s, t.p)} taxes ${c.card ? cardName(c.card) : name(s, c.player)}.`,
         { p: t.p },
       );
-      push(s, { ...t, left: t.left - 1 });
+      push(s, { ...t, left: t.left - 1, from: c.player ?? null });
     },
   },
   gift: {
@@ -831,7 +956,7 @@ const TASKS = {
       const ask = askPlacement(
         s,
         t,
-        s.players[p].loyalty,
+        loyaltyOf(s, p),
         more ? buildPlaces(s, p) : [],
         credit
           ? "Build another block for free"
@@ -860,7 +985,7 @@ const TASKS = {
         next.credit = active(s, "nation-building", p) ? 1 : 0;
       }
       push(s, next);
-      putDown(s, t, s.players[p].loyalty, c);
+      putDown(s, t, loyaltyOf(s, p), c);
     },
   },
   infrastructure: {
@@ -868,12 +993,12 @@ const TASKS = {
       askPlacement(
         s,
         t,
-        s.players[t.p].loyalty,
+        loyaltyOf(s, t.p),
         buildPlaces(s, t.p),
         "Infrastructure: place one more block for free",
       ),
     choose(s, t, c) {
-      putDown(s, t, s.players[t.p].loyalty, c);
+      putDown(s, t, loyaltyOf(s, t.p), c);
     },
   },
   move: {
@@ -905,7 +1030,8 @@ const TASKS = {
           to: c.to,
         },
       );
-      push(s, { ...t, left: t.left - 1 });
+      const moved = [...(t.moved ?? []), c.to];
+      push(s, { ...t, left: t.left - 1, moved });
       if (c.kind === "tribe") checkTribes(s, t.p, c.from);
     },
   },
@@ -1289,6 +1415,7 @@ const TASKS = {
         `${a.name} and ${b.name} exchange hands (${b.hand.length} for ${a.hand.length} cards).`,
         { p, target: player, swap: true },
       );
+      playAll(s);
     },
   },
   pashtunwali: {
@@ -1368,7 +1495,7 @@ function placement(s, t) {
   const owner =
     t.kind === "tribe" || t.kind === "spy"
       ? cylinders(t.p)
-      : (t.coalition ?? s.players[t.p].loyalty);
+      : (t.coalition ?? loyaltyOf(s, t.p));
   const places =
     t.kind === "spy"
       ? courtCardsIn(s, t.region)

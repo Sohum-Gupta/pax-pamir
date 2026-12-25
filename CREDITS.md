@@ -5,6 +5,8 @@ Art, card text and rules used and adapted under
 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Fan
 project, not affiliated with or endorsed by the publisher.
 
+Wakhan, the automated opponent, was designed by Richard Wilkins.
+
 What we adapted: the card text was typed into a data file, with notes and test
 descriptions added. Anything adapted from the game stays under CC BY-NC-SA 4.0
 and may not be used commercially. In this repository that is everything in
@@ -43,5 +45,7 @@ with help from:
 - The [Rally the Troops module](https://github.com/tmpillbox/rtt-pax-pamir)
   (CC BY-NC-SA 4.0) and the
   [Board Game Arena version](https://github.com/FransBongers/bga-pax-pamir)
-  (MIT), used to check card data and compare rulings. No program code was
+  (MIT), used to check card data and compare rulings. Wakhan's 24 cards in
+  `data/wakhan.js` were taken from its card list and checked against the
+  publisher's print. No program code was
   copied.

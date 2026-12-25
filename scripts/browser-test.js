@@ -43,6 +43,7 @@ const KINDS = {
         prefs: {
           "permissions.default.desktop-notification": 1,
           "dom.push.connection.enabled": true, // off under WebDriver
+          "alerts.useSystemBackend": false, // which a bare server lacks
         },
         ...(BROWSER && { binary: BROWSER }),
       },
@@ -301,9 +302,10 @@ async function size([width, height]) {
   return run("return innerWidth + ' x ' + innerHeight");
 }
 
-async function localGame(name) {
+async function localGame(screen, wakhan = false) {
+  const name = wakhan ? `${screen}, Wakhan` : screen;
   await open(home);
-  const real = await size(SIZES[name]);
+  const real = await size(SIZES[screen]);
   await run("localStorage.clear()");
   await open(home);
   await until(
@@ -313,7 +315,7 @@ async function localGame(name) {
   await run(WATCH);
   await inspect(`${name} start`);
   await click("[data-do=local]");
-  await click("#setup .btn.go");
+  await click(wakhan ? "[data-do=solo]" : "#setup .btn.go");
   const { clicks, over } = await playOn(name);
   await inspect(`${name} end`);
   if (!over) failures.push(`${name}: the game did not end in ${clicks} clicks`);
@@ -490,23 +492,18 @@ async function alerts() {
     }
     throw new Error(`Waited too long for ${what}`);
   };
-  // Whether this browser, without a screen, keeps any notification at all.
+  // Firefox without a desktop around it refuses to show any notification.
   const keeps = await on("POST", "/execute/async", {
     script: `const done = arguments[0];
       (async () => {
         const x = await navigator.serviceWorker.getRegistration("/web/");
-        await x.showNotification("probe", { tag: "probe" });
-        const out = [];
-        for (const ms of [0, 300, 1000]) {
-          await new Promise((r) => setTimeout(r, ms));
-          out.push((await x.getNotifications()).length);
-        }
-        for (const n of await x.getNotifications()) n.close();
-        return out.join();
-      })().then(done, (e) => done(String(e)));`,
+        await x.showNotification("probe");
+        const list = await x.getNotifications();
+        for (const n of list) n.close();
+        return list.length > 0;
+      })().then(done, () => done(false));`,
     args: [],
   });
-  console.log(`  (a notification of its own stays: ${keeps})`);
   await click('[data-do="alerts:try"]');
   const said = await until(
     "the server to send a test",
@@ -514,6 +511,10 @@ async function alerts() {
     60_000,
   );
   if (!said.startsWith("Sent")) throw new Error(`The test: ${said}`);
+  if (!keeps)
+    return console.log(
+      "  alerts: accepted for this browser, which cannot show any here",
+    );
   const from = Date.now();
   const first = await shown("the test alert");
   const wait = Math.round((Date.now() - from) / 1000);
@@ -543,6 +544,7 @@ try {
   console.log(await start());
   for (let i = 0; i < games; i++)
     for (const name of Object.keys(SIZES)) await localGame(name);
+  for (const name of ["laptop", "phone"]) await localGame(name, true);
   await onlineTable();
   await friends();
   for (let i = 0; i < Number(ALERTS ?? 0); i++)

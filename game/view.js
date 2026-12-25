@@ -2,9 +2,11 @@
 // the raw state holds the deck order, the unused cards, every hand and the
 // random seed. Fields are listed one by one, so new state stays private until
 // somebody adds it here.
-import { REGIONS } from "./data.js";
+import { COALITIONS, REGIONS } from "./data.js";
 import { decision } from "./engine.js";
 import {
+  aiArrows,
+  aiCard,
   checkNow,
   checksLeft,
   courtLimit,
@@ -15,11 +17,34 @@ import {
   influence,
   inPlay,
   isFavored,
+  isWakhan,
+  loyaltyOf,
   openGifts,
   rulerOf,
   spyTrack,
   stars,
 } from "./state.js";
+
+/** Her card in use, and only the back of the next one. */
+function wakhanView(s) {
+  const { seat } = s.wakhan;
+  const card = aiCard(s);
+  const [task] = s.pending;
+  return {
+    seat,
+    card: card?.id ?? null,
+    arrows: card && aiArrows(s),
+    loyalty: loyaltyOf(s, seat),
+    influence: Object.fromEntries(
+      COALITIONS.map((c) => [c, influence(s, seat, c)]),
+    ),
+    // The line of her card that comes next, on her turn.
+    line:
+      task?.type === "wakhan"
+        ? (decision(s, seat).choices[0].line ?? null)
+        : null,
+  };
+}
 
 /** The game as seat `p` sees it, or as a spectator does when `p` is null. */
 export function viewFor(s, p = null) {
@@ -72,6 +97,7 @@ export function viewFor(s, p = null) {
       taxShelter: stars(s, q, "economic"),
       militaryStars: stars(s, q, "military"),
     })),
+    wakhan: s.wakhan ? wakhanView(s) : null,
     decision: decision(s, p),
     result: s.result,
     log: s.log,

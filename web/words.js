@@ -85,6 +85,7 @@ export const GUIDE = `<h2>How to play</h2><p>These are the rules in short. The l
 <li><b>Otherwise:</b> everybody counts their own cylinders in play: tribes, spies and gifts. The most scores 3 and the second scores 1.</li>
 <li>The last check counts double.</li></ul></section>
 <section><h3>Ending your turn</h3><p>Your court holds 3 cards plus your purple stars, and your hand holds 2 plus your blue stars. Discard what is over. An event on the 0 line then takes effect and leaves. The cards move up to fill the gaps, and new ones are drawn.</p></section>
+<section><h3>Playing with Wakhan</h3><p>Wakhan is the automated opponent from the rulebook, for one or two players. A card says what she does each turn: tap the list on her panel to read it. She is loyal to all three coalitions, so she scores in every Dominance Check, and she can win.</p></section>
 <section><h3>Easy to forget</h3><ul>
 <li>You cannot buy a card you put rupees on this turn.</li>
 <li>Losing your last tribe in a region discards your political cards from there, and the other way round.</li>
