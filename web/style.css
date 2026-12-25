@@ -2289,6 +2289,18 @@ summary {
   }
 }
 
+/* There is room for one line of a name, set as large as its length allows. */
+@container (min-width: 262px) and (min-height: 66.01px) and (max-height: 91px) {
+  .name,
+  .info .name.long {
+    display: block;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: clamp(11px, (62cqw - 26px) / var(--long) / 0.64, 16.5px);
+    letter-spacing: -0.2px;
+  }
+}
+
 /* Very big windows */
 @container (min-width: 237px) and (min-height: 100px) {
   /* Only the picture, not the words printed below it. */
@@ -2380,6 +2392,12 @@ summary {
   }
   .stall.event .where {
     grid-column: 1 / -1;
+  }
+}
+@container (max-width: 300px) and (max-height: 66px) {
+  .info .name.long {
+    font-size: 11px;
+    letter-spacing: -0.4px;
   }
 }
 @container (min-width: 237px) and (min-height: 50px) and (max-height: 66px) {

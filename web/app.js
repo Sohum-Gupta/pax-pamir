@@ -1163,6 +1163,25 @@ function unpack() {
     img.src = `art/${name}`;
   }
 }
+let dealt = false;
+/**
+ * Fetches every card while the game goes on, so that none shows up blank when
+ * it is drawn or read. One at a time with a rest in between, because they may
+ * come over the host's own line at home. Phones may be paying for theirs.
+ */
+async function unpackCards() {
+  if (dealt || !canHover.matches || navigator.connection?.saveData) return;
+  dealt = true;
+  for (const id of Object.keys(CARDS)) {
+    await new Promise((done) => setTimeout(done, 250));
+    await new Promise((done) => {
+      const img = new Image();
+      img.fetchPriority = "low";
+      img.onload = img.onerror = done;
+      img.src = face(id);
+    });
+  }
+}
 let knownAddress = null; // where friends reached the host's computer
 /** Takes up an update from the server. */
 function arrive(next) {
@@ -1240,6 +1259,7 @@ function arrive(next) {
     $("#cover").innerHTML = "";
     $("#app").hidden = false;
     render();
+    unpackCards();
     if (view.phase === "over") return showResult();
     return showNeeded();
   }
@@ -1664,8 +1684,12 @@ const DO = {
   },
   async remove(p) {
     const own = Number(p) === room.me;
-    if (own) line.stop();
-    if ((await send("remove", { seat: Number(p) })) && own) {
+    const from = line;
+    if (own) from.stop();
+    const done = await send("remove", { seat: Number(p) });
+    // Still at the table, so it has to go on following it.
+    if (own && !done && from === line) return sit(from.id, from.key);
+    if (done && own) {
       keepSeat(line.id, null);
       DO.home();
     } else if ($("#sheet").open && lesson && !lesson.done) DO.players();
