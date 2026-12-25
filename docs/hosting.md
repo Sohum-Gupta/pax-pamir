@@ -1,7 +1,9 @@
 # Hosting Pax Pamir
 
-One person hosts, and the others only open a link. To play on one device, alone or
-passing it around, `npm start` is all you need.
+To play on **one device**, alone or passing it around, you need no server: use
+the [browser version](https://sohum-gupta.github.io/pax-pamir/). This page is for
+playing with friends **on their own devices**. One person hosts, and the others
+only open a link.
 
 | Way                                              | Good for                         | Costs                       | Online while                |
 | ------------------------------------------------ | -------------------------------- | --------------------------- | --------------------------- |
@@ -53,7 +55,8 @@ updates it at every start.
 The address is a [Cloudflare quick tunnel](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/),
 which promises no uptime and changes at every start. To go on with an unfinished
 game another day, send the table's link again (Menu, Players). Everybody opens
-it, chooses their seat, and somebody at the table lets them in.
+it, chooses their seat, and somebody at the table lets them in. Only the host can
+hand over the host's own seat, unless the host is away.
 
 ## As a Mac app
 
