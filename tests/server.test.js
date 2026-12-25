@@ -648,10 +648,7 @@ test("only the host's own yes gives away the host's seat while they are here", a
   assert.equal((await call(`rooms/${t.id}/ask`, { body })).answer, "wait");
   assert.deepEqual((await t.look(1)).asks, []);
   const [who] = (await t.look(0)).asks;
-  assert.equal(
-    (await t.act(1, "admit", { ask: who.id, yes: true })).code,
-    403,
-  );
+  assert.equal((await t.act(1, "admit", { ask: who.id, yes: true })).code, 403);
   assert.equal((await t.look(0)).code, 200);
   stop.abort();
   await here;
@@ -660,7 +657,15 @@ test("only the host's own yes gives away the host's seat while they are here", a
 test("a seat is a number and nothing else", async () => {
   const t = await table("Ana", "Ben");
   await t.act(0, "start");
-  for (const seat of ["__proto__", "constructor", "length", "1", [1], 1.5, {}]) {
+  for (const seat of [
+    "__proto__",
+    "constructor",
+    "length",
+    "1",
+    [1],
+    1.5,
+    {},
+  ]) {
     assert.equal((await t.act(0, "auto", { seat, on: true })).code, 409);
     assert.equal((await t.act(0, "relink", { seat })).code, 409);
     const body = { invite: t.invite, seat, key: "k".repeat(32) };
