@@ -291,6 +291,26 @@ function aboutBribe(choices) {
     : "You cannot pay that.";
   return refused + poor;
 }
+/**
+ * What changing sides costs, before it is done. The coach says it at length.
+ * `known` when the question itself says which side it is.
+ */
+function aboutSwitch(to, known = false) {
+  const { loyalty, openGifts, prizes, court } = view.players[seat];
+  if (!to || to === loyalty || coaching()) return "";
+  const old = court.filter(({ card }) => {
+    const { patriot } = CARDS[card];
+    return patriot && patriot !== to;
+  });
+  const lost = [
+    [3 - openGifts.length, "gift"],
+    [prizes.length, "prize"],
+    [old.length, "patriot"],
+  ].flatMap(([n, what]) => (n ? [plural(n, what)] : []));
+  const all = lost.join(", ").replace(/, ([^,]*)$/, " and $1");
+  if (known) return all && `You would lose ${all}.`;
+  return `You would change sides to the ${title(to)} coalition${all ? ` and lose ${all}` : ""}.`;
+}
 /** The engine's question, with a word on how to answer it. */
 function ask(decision, targets) {
   if (decision.type === "main")
@@ -305,7 +325,9 @@ function ask(decision, targets) {
       ? "You score when it dominates. You can switch later."
       : decision.type === "bribe"
         ? aboutBribe(decision.choices)
-        : howTo(targets);
+        : decision.choices.some((c) => c.changesLoyalty)
+          ? aboutSwitch(CARDS[decision.card].prize, true)
+          : howTo(targets);
   return `<b>${title}</b> ${how}`;
 }
 
@@ -360,8 +382,7 @@ const viewButton = () =>
 
 function choiceButton(c, view) {
   const [op] = c.id.split(":");
-  const strong =
-    ["buy", "play", "end", "pay", "accept", "done"].includes(op) || c.suit;
+  const strong = ["buy", "play", "end", "pay", "accept"].includes(op) || c.suit;
   let label = esc(c.label);
   if (op === "buy") label = c.cost ? `Buy for ${c.cost}` : "Take it";
   if (op === "play") label = `${title(c.side)} end`;
@@ -413,7 +434,7 @@ function focusText(view, main, choices) {
   if (me.hand?.includes(id)) {
     const c1 = choices[0];
     if (!c1) return `${name}You have no actions left.`;
-    return `${name}${c1.bribe ? `${esc(view.players[c1.bribe.to].name)} rules ${title(c.region)}, so this takes a bribe of ${c1.bribe.amount}.` : "Choose an end of your court."}`;
+    return `${name}${c1.bribe ? `${esc(view.players[c1.bribe.to].name)} rules ${title(c.region)}, so this takes a bribe of ${c1.bribe.amount}.` : "Choose an end of your court."} ${aboutSwitch(c.patriot)}`;
   }
   const mine = me.court.find((x) => x.card === id);
   if (!mine) return name;
