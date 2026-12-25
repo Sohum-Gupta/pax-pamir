@@ -160,6 +160,12 @@ async function table({ names = ["Ana", "Ben"], ...settings } = {}) {
     },
   };
 }
+/** Waits for as many alerts as there should be, and a little for more. */
+async function sentIs(t, count) {
+  for (let i = 0; i < 500 && t.sent.length < count; i++) await sleep(10);
+  await sleep(150);
+  assert.equal(t.sent.length, count);
+}
 const first = async (t) => (await t.look(0)).clock.actor;
 
 test("an alert reaches the player whose turn it is, and only a browser can read it", async () => {
@@ -168,8 +174,7 @@ test("an alert reaches the player whose turn it is, and only a browser can read 
   const mine = browser();
   assert.equal((await t.alerts(p, mine)).code, 200);
   while ((await t.move()) !== p);
-  await sleep(80);
-  assert.equal(t.sent.length, 1);
+  await sentIs(t, 1);
   const [{ url, headers, body }] = t.sent;
   assert.equal(url, mine.phone.endpoint);
   assert.deepEqual(mine.read(body), {
@@ -205,8 +210,7 @@ test("an alert reaches the player whose turn it is, and only a browser can read 
   assert.ok(headers.topic.length <= 32);
   // One alert for one turn, whatever happens in it.
   await t.act(1 - p, "chat", { text: "Your turn!" });
-  await sleep(80);
-  assert.equal(t.sent.length, 1);
+  await sentIs(t, 1);
   t.close();
 });
 
@@ -222,14 +226,12 @@ test("nobody is alerted while they look, but they are once they leave", async ()
   while ((await t.move()) === p);
   while ((await t.move()) !== p);
   leave(); // the phone is locked right after the other's move
-  await sleep(200);
-  assert.equal(t.sent.length, 1);
+  await sentIs(t, 1);
   while ((await t.move()) === p);
   leave = t.open(p, true); // a page behind other windows
   await sleep(50);
   while ((await t.move()) !== p);
-  await sleep(200);
-  assert.equal(t.sent.length, 2);
+  await sentIs(t, 2);
   leave();
   t.close();
 });
@@ -240,13 +242,11 @@ test("an alert survives a restart, and a turn that ended needs none", async () =
   await t.alerts(p, browser());
   while ((await t.move()) !== p);
   t.restart();
-  await sleep(80);
-  assert.equal(t.sent.length, 1);
+  await sentIs(t, 1);
   while ((await t.move()) === p);
   while ((await t.move()) !== p);
   while ((await t.move()) === p); // at once
-  await sleep(80);
-  assert.equal(t.sent.length, 1);
+  await sentIs(t, 1);
   t.close();
 });
 
@@ -260,15 +260,14 @@ test("the computer's turns, a paused table and other seats give no alert", async
   await sleep(80);
   assert.equal(t.sent.length, 0);
   await t.act(0, "timer", { op: "resume" });
-  await sleep(80);
+  await sentIs(t, 1);
   assert.deepEqual(
     t.sent.map((x) => x.url.split("/").at(-1)),
     ["other"],
   );
   await t.act(p, "auto", { seat: p, on: true });
   while ((await t.move()) !== p);
-  await sleep(80);
-  assert.equal(t.sent.length, 1);
+  await sentIs(t, 1);
   t.close();
 });
 
@@ -288,8 +287,7 @@ test("a browser can turn alerts off, and one that is gone is forgotten", async (
   assert.equal((await to(one)).result, "gone");
   t.answers(201);
   while ((await t.move()) !== p);
-  await sleep(80);
-  assert.equal(t.sent.length, 2);
+  await sentIs(t, 2);
   t.close();
 });
 
