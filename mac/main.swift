@@ -90,6 +90,7 @@ final class App: NSObject, NSApplicationDelegate {
   private var fromBrowser: String?
   private var lastWords = ""
   private var titleWatch: NSKeyValueObservation?
+  private var staysAwake: NSObjectProtocol?
 
   private let status = NSTextField(wrappingLabelWithString: "")
   private let retry = NSButton(title: "Try Again", target: nil, action: #selector(startHost))
@@ -101,6 +102,9 @@ final class App: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = menus()
     makeWindow()
     startHost()
+    // Behind other windows macOS slows an app down, and "your turn" comes late.
+    staysAwake = ProcessInfo.processInfo.beginActivity(
+      options: .userInitiatedAllowingIdleSystemSleep, reason: "A game is being hosted")
     NSApp.activate(ignoringOtherApps: true)
   }
 
