@@ -1,0 +1,33 @@
+# Publishes the version that needs no server (one device, against the computer) on
+# GitHub Pages. A copy of this repository skips it until Pages is turned on:
+# Settings, Pages, Source: GitHub Actions.
+name: Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  publish:
+    if: github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir site
+          cp -r web game data site/
+          echo '<!doctype html><title>Pax Pamir</title><meta http-equiv="refresh" content="0; url=web/"><a href="web/">Pax Pamir</a>' > site/index.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: publish
+        uses: actions/deploy-pages@v4

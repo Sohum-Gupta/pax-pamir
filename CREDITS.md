@@ -10,9 +10,9 @@ Wakhan, the automated opponent, was designed by Richard Wilkins.
 What we adapted: the card text was typed into a data file, with notes and test
 descriptions added. Anything adapted from the game stays under CC BY-NC-SA 4.0
 and may not be used commercially. In this repository that is everything in
-`data/` and `web/art/`, plus `docs/card-tests.md`, `web/shapes.js` and
-`mac/icon.png`, which joins the back of the cards and the Afghan eagle. The other
-icons are made from it.
+`data/` and `web/art/`, plus `docs/card-tests.md`, the pictures in
+`docs/images/`, `web/shapes.js` and `mac/icon.png`, which joins the back of the
+cards and the Afghan eagle. The other icons are made from it.
 
 The table's pictures:
 
