@@ -7,7 +7,7 @@ const EC = { name: "ECDH", namedCurve: "P-256" };
 const SIGN = { name: "ECDSA", namedCurve: "P-256" };
 const LASTS = 3 * 86400; // seconds for which an alert waits for a phone that is off
 const PATIENCE = 15_000;
-const PAUSES = [2000, 10_000]; // before trying again
+const PAUSES = [1000, 1500, 3000]; // before trying again
 // The server writes only to these, whatever address a browser gives.
 const SERVICES =
   /^(fcm\.googleapis\.com|([\w-]+\.)*push\.apple\.com|([\w-]+\.)*push\.services\.mozilla\.com|([\w-]+\.)*notify\.windows\.com)$/;
@@ -71,7 +71,10 @@ async function seal(text, { p256dh, auth }) {
 }
 
 /** `fetcher` sends the requests, so that tests can look at them. */
-export function openPush(store, fetcher = (...args) => fetch(...args)) {
+export function openPush(
+  store,
+  { fetcher = (...args) => fetch(...args), pauses = PAUSES } = {},
+) {
   let ready = null;
   /** The server's own key, the same for as long as its tables are kept. */
   function identity() {
@@ -140,15 +143,14 @@ export function openPush(store, fetcher = (...args) => fetch(...args)) {
           // No answer. Tried again below.
         }
         if (status >= 200 && status < 300) return "sent";
-        if (status === 404 || status === 410) return "gone";
-        const passing = !status || status === 429 || status >= 500;
-        if (!passing || i === PAUSES.length) {
-          console.error(
-            `An alert was not taken by ${new URL(phone.endpoint).host}: ${status || "no answer"}.`,
-          );
-          return "failed";
-        }
-        await new Promise((done) => setTimeout(done, PAUSES[i]));
+        // A browser that just turned alerts on can be unknown for a moment.
+        const gone = status === 404 || status === 410;
+        const passing = gone || !status || status === 429 || status >= 500;
+        console.error(
+          `An alert was not taken by ${new URL(phone.endpoint).host}: ${status || "no answer"}, try ${i + 1}.`,
+        );
+        if (!passing || i === pauses.length) return gone ? "gone" : "failed";
+        await new Promise((done) => setTimeout(done, pauses[i]));
       }
     },
   };

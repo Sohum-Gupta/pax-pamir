@@ -96,7 +96,7 @@ export function openRooms(
     // Alerts wait a moment, as a turn can bounce back at once. For somebody who
     // is looking they wait until a locked phone would have dropped its line.
     alertAfter = { away: 4000, here: LONGEST_POLL + awayAfter + 5000 },
-    fetcher = undefined, // sends the alerts
+    push: pushing = {}, // how alerts are sent, for tests
   } = {},
 ) {
   const waiting = new Map(); // table id -> Set of functions to call on a change
@@ -106,7 +106,7 @@ export function openRooms(
   const timers = new Map(); // table id -> what the server does next there
   const due = new Map(); // table id -> when that is
   const bells = new Map(); // table id -> { timer, at } of an alert to send
-  const push = openPush(store, fetcher);
+  const push = openPush(store, pushing);
   const left = new Map(); // table id -> when its host was last here
   const born = Date.now();
   const doors = new Map(); // table id -> Map of key hash to who is asking to sit

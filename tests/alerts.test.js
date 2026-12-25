@@ -78,7 +78,7 @@ async function table({ names = ["Ana", "Ben"], ...settings } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "pax-pamir-"));
   dirs.push(dir);
   const sent = [];
-  let status = 201;
+  const statuses = []; // of the next answers, or else all is well
   let api;
   let store;
   const start = () => {
@@ -87,9 +87,12 @@ async function table({ names = ["Ana", "Ben"], ...settings } = {}) {
       limits: { create: 1e6, all: 1e6 },
       awayAfter: 20,
       alertAfter: { away: 30, here: 120 },
-      fetcher: async (url, request) => {
-        sent.push({ url, ...request });
-        return new Response(null, { status });
+      push: {
+        pauses: [5, 5],
+        fetcher: async (url, request) => {
+          sent.push({ url, ...request });
+          return new Response(null, { status: statuses.shift() ?? 201 });
+        },
       },
       ...settings,
     });
@@ -123,7 +126,7 @@ async function table({ names = ["Ana", "Ben"], ...settings } = {}) {
     sent,
     act,
     look,
-    answers: (n) => (status = n),
+    answers: (...list) => statuses.push(...list),
     alerts: (p, { phone }, on = true) => act(p, "alerts", { on, phone }),
     /** Whoever is awaited makes the first move they can. Says who is next. */
     async move() {
@@ -283,11 +286,13 @@ test("a browser can turn alerts off, and one that is gone is forgotten", async (
   assert.equal((await to(one)).result, "sent");
   assert.equal((await to(two)).result, "gone");
   assert.equal(t.sent.length, 1);
-  t.answers(410);
+  t.answers(410, 503); // new to the service, which is also busy
+  assert.equal((await to(one)).result, "sent");
+  assert.equal(t.sent.length, 4);
+  t.answers(410, 410, 410);
   assert.equal((await to(one)).result, "gone");
-  t.answers(201);
   while ((await t.move()) !== p);
-  await sentIs(t, 2);
+  await sentIs(t, 7);
   t.close();
 });
 
