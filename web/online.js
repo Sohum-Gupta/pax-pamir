@@ -80,7 +80,7 @@ export function lobbyHTML(room, link) {
             btn("learn", "Learn together")
           : '<p class="wait">You need at least one more player.</p>'
         : '<p class="wait">The host will start the game.</p>'
-    }${host ? btn("timers", "Set a clock") : ""}${btn("home", "Back")}</div>`;
+    }${host ? btn("timers", "Set a clock") : ""}${btn("alerts", "Alerts")}${btn("home", "Back")}</div>`;
 }
 
 // ---------------------------------------------------------------- Clocks

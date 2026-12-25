@@ -96,6 +96,18 @@ try {
   assert.ok((await t.look(0)).seats[1].here);
   await t.act(0, "chat", { text: "Hello" });
   assert.equal((await waiting).chat.at(-1).text, "Hello");
+  // Alerts: the key is made here, and Google refuses a browser it never met.
+  const { key: alertKey } = await call("alerts");
+  assert.equal(Buffer.from(alertKey, "base64url").length, 65);
+  const phone = {
+    endpoint: "https://fcm.googleapis.com/fcm/send/nobody",
+    p256dh: alertKey,
+    auth: "A".repeat(22),
+    origin: "https://example.com",
+  };
+  assert.equal((await t.act(1, "alerts", { on: true, phone })).code, 200);
+  const tried = await t.act(1, "test-alert", { endpoint: phone.endpoint });
+  assert.equal(tried.result, "gone");
   const random = seeded(7);
   let moves = 0;
   let slowest = 0;
@@ -112,6 +124,7 @@ try {
       await stop();
       await start();
       assert.equal((await t.look(0)).move, now.move);
+      assert.equal((await call("alerts")).key, alertKey);
     }
   }
   const { frames } = await call(`rooms/${t.id}/replay`, { key: t.keys[0] });

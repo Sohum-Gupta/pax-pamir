@@ -3,6 +3,7 @@
 // Every change goes through `change`, which works on a copy, saves it, and only
 // then shows it to the players. A failed change leaves the table as it was.
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { DEFAULT_OPTIONS, RuleError, createGame } from "../game/engine.js";
 import { canTravel, play, redo, startSession, undo } from "../game/history.js";
 import {
@@ -32,6 +33,7 @@ import {
   upgraded,
   validateTimer,
 } from "./clock.js";
+import { cleanPhone, openPush } from "./push.js";
 
 const SEATS = 5;
 const WAKHAN = "Wakhan";
@@ -43,6 +45,8 @@ const LONGEST_POLL = 10_000; // short, so that a dead line is soon noticed
 const ASK_LASTS = 10_000; // somebody at the door asks again every few seconds
 const HEARTBEAT = 10_000;
 const NAP = 3 * HEARTBEAT; // a longer silence means the computer was asleep
+const PHONES = 5; // browsers of one player that get alerts
+const NEW = 3600_000; // for so long, "unknown" may only mean "not known yet"
 const LONGEST_WAIT = 2 ** 31 - 1; // of setTimeout
 
 export class Refusal extends Error {
@@ -94,6 +98,10 @@ export function openRooms(
     hostAway = 60_000, // after this long, somebody else can run the table
     alwaysOn = false, // whether clocks run on while this program does not
     wakeAt = null, // told when the server next has something to do by itself
+    // Alerts wait a moment, as a turn can bounce back at once. For somebody who
+    // is looking they wait until a locked phone would have dropped its line.
+    alertAfter = { away: 4000, here: LONGEST_POLL + awayAfter + 5000 },
+    push: pushing = {}, // how alerts are sent, for tests
   } = {},
 ) {
   const waiting = new Map(); // table id -> Set of functions to call on a change
@@ -102,6 +110,8 @@ export function openRooms(
   const boot = token(6); // so that no count survives a restart
   const timers = new Map(); // table id -> what the server does next there
   const due = new Map(); // table id -> when that is
+  const bells = new Map(); // table id -> { timer, at } of an alert to send
+  const push = openPush(store, pushing);
   const left = new Map(); // table id -> when its host was last here
   const born = Date.now();
   const doors = new Map(); // table id -> Map of key hash to who is asking to sit
@@ -247,17 +257,35 @@ export function openRooms(
     changes.set(id, (changes.get(id) ?? 0) + 1);
     for (const wake of [...(waiting.get(id) ?? [])]) wake();
   }
-  /** Counts a browser as here while it waits, and a little after. */
-  function arrive(id, keyHash) {
+  /** Whether somebody has the table on their screen, as far as anybody knows. */
+  function looking(room, p) {
+    const entry = present.get(room.id)?.get(room.seats[p].key);
+    return (
+      !!entry && (entry.eyes.size > 0 || Date.now() - entry.seen < awayAfter)
+    );
+  }
+  /**
+   * Counts a browser as here while it waits, and a little after. `hidden` says
+   * that the page is open but not on the screen.
+   */
+  function arrive(id, keyHash, hidden) {
     if (!present.has(id)) present.set(id, new Map());
     const list = present.get(id);
     const known = list.get(keyHash);
-    const entry = known ?? { lines: 0, timer: null };
+    const entry = known ?? {
+      lines: 0,
+      timer: null,
+      eyes: new Set(), // the lines of pages on a screen
+      seen: 0, // when the last of those ended
+    };
+    const line = {};
+    if (!hidden) entry.eyes.add(line);
     clearTimeout(entry.timer);
     entry.lines++;
     list.set(keyHash, entry);
     if (!known) tell({ id });
     return function depart() {
+      if (entry.eyes.delete(line)) entry.seen = Date.now();
       if (--entry.lines) return;
       entry.timer = setTimeout(() => {
         list.delete(keyHash);
@@ -284,8 +312,11 @@ export function openRooms(
     const frame = work(next) ?? null;
     next.revision++;
     if (next.session?.game.phase === "over") next.status = "over";
+    if (awaited(next) !== awaited(room)) next.alert = alertFor(next);
     store.save(next, frame);
     plan(next);
+    setBell(next);
+    if (next.status === "over" && room.status !== "over") tellResult(next);
     tell(next);
     return next;
   }
@@ -344,8 +375,11 @@ export function openRooms(
     due.set(room.id, Date.now() + wait);
     wakeAt?.(next());
   }
-  /** When the server next moves by itself, or null. */
-  const next = () => (due.size ? Math.min(...due.values()) : null);
+  /** When the server next does something by itself, or null. */
+  const next = () => {
+    const times = [...due.values(), ...[...bells.values()].map((x) => x.at)];
+    return times.length ? Math.min(...times) : null;
+  };
   function act(id) {
     const room = load(id);
     try {
@@ -380,6 +414,100 @@ export function openRooms(
         );
       });
     }
+  }
+
+  // ---------------------------------------------------------------- Alerts
+
+  /** The person the table is waiting for, or null. */
+  function awaited({ status, seats, clock }) {
+    if (status !== "playing" || clock.paused || clock.actor === null)
+      return null;
+    const { bot, auto } = seats[clock.actor];
+    const late = clock.config.expiry === "computer" && expired(clock);
+    return bot || auto || late ? null : clock.actor;
+  }
+  /** Saved with the table, so that a restart does not lose it. */
+  function alertFor(room) {
+    const seat = awaited(room);
+    if (seat === null || !room.seats[seat].phones?.length) return null;
+    const wait = alertAfter[looking(room, seat) ? "here" : "away"];
+    return { seat, at: Date.now() + wait };
+  }
+  function setBell({ id, alert }) {
+    clearTimeout(bells.get(id)?.timer);
+    bells.delete(id);
+    if (!alert) return;
+    const timer = setTimeout(
+      () => ring(id),
+      Math.max(0, alert.at - Date.now()),
+    );
+    timer.unref?.();
+    bells.set(id, { timer, at: alert.at });
+    wakeAt?.(next());
+  }
+  function ring(id) {
+    const { alert, ...room } = read(id);
+    store.save(room);
+    setBell(room);
+    if (!alert || awaited(room) !== alert.seat || looking(room, alert.seat))
+      return;
+    const { p: owner } = room.session.game.turn;
+    const mine = owner === null || owner === alert.seat;
+    alertSeat(room, alert.seat, {
+      title: mine
+        ? "It is your turn"
+        : `${room.seats[owner].name} needs your answer`,
+    });
+  }
+  function tellResult(room) {
+    const { winners } = room.session.game.result;
+    const names = winners.map((p) => room.seats[p].name).join(" and ");
+    const title = `${names} ${winners.length > 1 ? "share the win" : "won"}`;
+    room.seats.forEach((_, p) => {
+      if (!looking(room, p)) alertSeat(room, p, { title });
+    });
+  }
+  /** Says only what everybody at the table knows. */
+  async function alertSeat(room, p, { title, tag }, only = null) {
+    const others = room.seats.filter((_, q) => q !== p).map((x) => x.name);
+    const message = {
+      table: room.id,
+      title,
+      tag,
+      body: `Pax Pamir with ${others.join(", ") || "nobody yet"}`,
+    };
+    const here = address();
+    const phones = (room.seats[p].phones ?? []).filter(
+      // A tunnel's old address no longer opens anything.
+      ({ endpoint, origin }) =>
+        (!only || endpoint === only) &&
+        (!here || here === origin || !origin.startsWith("https:")),
+    );
+    const sent = await Promise.all(
+      phones.map(async (phone) => {
+        const result = await push
+          .send(phone, message, `table-${room.id}`)
+          .catch((error) => {
+            console.error("An alert could not be sent.", error);
+            return "failed";
+          });
+        const { newFor = NEW } = pushing;
+        if (result === "gone" && Date.now() - phone.since >= newFor)
+          dropPhone(room.id, phone.endpoint);
+        return result;
+      }),
+    );
+    return sent[0] ?? "gone";
+  }
+  function dropPhone(id, endpoint) {
+    const room = store.load(id);
+    if (!room) return;
+    const seats = room.seats.map((x) =>
+      x.phones
+        ? { ...x, phones: x.phones.filter((y) => y.endpoint !== endpoint) }
+        : x,
+    );
+    store.save({ ...room, seats });
   }
 
   // ---------------------------------------------------------------- Actions
@@ -453,7 +581,10 @@ export function openRooms(
       clock.config.expiry !== "overtime"
     )
       throw new Refusal(409, "Your time has run out.");
-    return change(room, (r) => advance(r, travel, p, input.choice));
+    return change(room, (r) => {
+      r.alert = null; // whoever makes a move knows that it is their turn
+      return advance(r, travel, p, input.choice);
+    });
   };
 
   const setClock = (room, config, how) => {
@@ -627,6 +758,7 @@ export function openRooms(
       const key = token(24);
       const next = change(room, (r) => {
         r.seats[seat].key = hash(key);
+        r.seats[seat].phones = [];
         notice(r, `The host made a new link for ${r.seats[seat].name}'s seat.`);
       });
       return { ...next, granted: { seat, key } };
@@ -646,8 +778,30 @@ export function openRooms(
       return change(room, (r) => {
         door.delete(keyHash);
         r.seats[who.seat].key = keyHash;
+        r.seats[who.seat].phones = [];
         notice(r, `${r.seats[who.seat].name} is back, in another browser.`);
       });
+    },
+    /** Turns alerts on or off for one browser of this player. */
+    alerts(room, p, { on, phone }) {
+      const clean = cleanPhone(phone);
+      if (!clean)
+        throw new Refusal(
+          400,
+          "Alerts do not work with this browser. Try another one.",
+        );
+      const all = room.seats[p].phones ?? [];
+      const known = all.find((x) => x.endpoint === clean.endpoint);
+      const since = known?.since ?? Date.now();
+      const phoneNow = { ...clean, since };
+      if (on === true ? isDeepStrictEqual(known, phoneNow) : !known)
+        return room;
+      const rest = all.filter((x) => x !== known);
+      const phones = on === true ? [...rest, phoneNow].slice(-PHONES) : rest;
+      const seats = room.seats.map((x, q) => (q === p ? { ...x, phones } : x));
+      const next = { ...room, seats }; // nothing the others would see
+      store.save(next);
+      return next;
     },
     /** Lets the computer play a person's seat, or gives the seat back. */
     auto(room, p, { seat, on }) {
@@ -695,7 +849,9 @@ export function openRooms(
   stayAwake(0);
   for (const id of store.playing()) {
     try {
-      plan(read(id));
+      const room = read(id);
+      plan(room);
+      setBell(room);
     } catch (error) {
       console.error(`Table ${id} could not be resumed.`, error);
     }
@@ -818,9 +974,9 @@ export function openRooms(
      * Answers with one seat's view as soon as the table differs from `since`,
      * or with null when nothing happened for a while. `signal` ends the wait.
      */
-    async wait(id, key, since, signal) {
+    async wait(id, key, since, signal, { hidden = false } = {}) {
       enter(id, key);
-      const depart = arrive(id, hash(key));
+      const depart = arrive(id, hash(key), hidden);
       try {
         if (since === stamp(id)) {
           let wake;
@@ -846,11 +1002,20 @@ export function openRooms(
       for (const id of [...waiting.keys()]) tell({ id });
     },
     next,
+    alertKey: push.key,
+    /** Sends an alert to one browser now, and says how that went. */
+    async testAlert(id, key, { endpoint }) {
+      const { room, p } = enter(id, key);
+      // Its own tag, or the open table would put it away at once.
+      const test = { title: "Alerts work", tag: "test" };
+      return { result: await alertSeat(room, p, test, `${endpoint}`) };
+    },
     close() {
       clearInterval(heartbeat);
       if (!alwaysOn) store.stayAwake(Date.now());
       for (const timer of timers.values()) clearTimeout(timer);
       timers.clear();
+      for (const { timer } of bells.values()) clearTimeout(timer);
       for (const list of present.values())
         for (const { timer } of list.values()) clearTimeout(timer);
       present.clear();

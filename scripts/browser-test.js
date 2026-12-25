@@ -6,6 +6,9 @@
 //
 //   npm run test:browser -- chrome|firefox|safari|webkit [games]
 //
+// With ALERTS=1 it also waits for real turn alerts, which come through Google's
+// or Mozilla's own service, so that needs an open internet connection.
+//
 // The driver must be installed: chromedriver, geckodriver, safaridriver, or
 // WebKitWebDriver (WebKitGTK, the closest thing to Safari on Linux). The
 // variables DRIVER and BROWSER give their paths when they are not on the PATH.
@@ -17,7 +20,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 const which = process.argv[2] ?? "chrome";
 const games = Number(process.argv[3] ?? 1);
-const { DRIVER, BROWSER, SHOTS } = process.env;
+const { DRIVER, BROWSER, SHOTS, ALERTS } = process.env;
 const KINDS = {
   chrome: {
     driver: "chromedriver",
@@ -37,6 +40,11 @@ const KINDS = {
       browserName: "firefox",
       "moz:firefoxOptions": {
         args: ["-headless"],
+        prefs: {
+          "permissions.default.desktop-notification": 1,
+          "dom.push.connection.enabled": true, // off under WebDriver
+          "alerts.useSystemBackend": false, // which a bare server lacks
+        },
         ...(BROWSER && { binary: BROWSER }),
       },
     },
@@ -414,6 +422,107 @@ async function friends() {
   console.log("  friends: a lost browser and a crashed server, all back");
 }
 
+/** Real alerts: a test, and then a turn that comes while the game is closed. */
+async function alerts() {
+  await open("about:blank");
+  await open(home);
+  // A browser that never had any.
+  await on("POST", "/execute/async", {
+    script: `const done = arguments[0];
+      localStorage.clear();
+      navigator.serviceWorker.getRegistration("/web/")
+        .then((x) => x?.pushManager.getSubscription())
+        .then((x) => x?.unsubscribe())
+        .then(() => done(), (e) => done(String(e)));`,
+    args: [],
+  });
+  await open("about:blank");
+  await open(home);
+  if (which === "chrome")
+    await on("POST", "/permissions", {
+      descriptor: { name: "notifications" },
+      state: "granted",
+    });
+  await until("the start screen", 'return !!document.querySelector("#myname")');
+  await run('document.querySelector("#myname").value = "Tester"');
+  await click("#host .btn.go");
+  const link = await until(
+    "the invitation",
+    'return document.querySelector("#link")?.value',
+  );
+  const [, id, invite] = link.match(/#join=(\w+)\.([\w-]+)/);
+  const mine = await run(
+    'return JSON.parse(localStorage.getItem("pax-pamir-seats"))[arguments[0]].key',
+    id,
+  );
+  const ask = async (path, key, body) => {
+    const answer = await fetch(`${home}api/rooms/${id}${path}`, {
+      method: body ? "POST" : "GET",
+      headers: key ? { authorization: `Bearer ${key}` } : {},
+      body: body && JSON.stringify(body),
+    });
+    return answer.json();
+  };
+  const { key } = await ask("/join", null, { invite, name: "Friend" });
+  await until(
+    "the friend",
+    'return document.querySelector("#cover").innerText.includes("Friend")',
+  );
+  await click("[data-do=alerts]");
+  await sleep(400);
+  await click('[data-do="alerts:on"]');
+  const say = 'document.querySelector("#alerts-oops")?.textContent';
+  await until(
+    "alerts to be on",
+    `if (${say}) throw new Error(${say}); return !!document.querySelector('[data-do="alerts:try"]')`,
+    40_000,
+  );
+  /** Waits for a notification and puts it away. */
+  const shown = async (what) => {
+    for (let i = 0; i < 120; i++) {
+      const found = await on("POST", "/execute/async", {
+        script: `const done = arguments[0];
+          navigator.serviceWorker.getRegistration("/web/")
+            .then((x) => x.getNotifications())
+            .then((list) => { done(list.map((x) => { x.close(); return x.title; })); }, (e) => done([String(e)]));`,
+        args: [],
+      });
+      if (found.length) return found[0];
+      await sleep(500);
+    }
+    throw new Error(`Waited too long for ${what}`);
+  };
+  await click('[data-do="alerts:try"]');
+  const said = await until(
+    "the server to send a test",
+    `return ${say} || document.querySelector("#toasts").innerText`,
+    60_000,
+  );
+  if (!said.startsWith("Sent")) throw new Error(`The test: ${said}`);
+  const from = Date.now();
+  const first = await shown("the test alert");
+  const wait = Math.round((Date.now() - from) / 1000);
+  if (first !== "Alerts work") failures.push(`the test alert said: ${first}`);
+  await ask("/start", mine, {});
+  await open(`${home}web/art/badge.png`); // the game is closed now
+  const keys = [mine, key];
+  for (let last = null; ;) {
+    const { clock } = await ask("", mine);
+    if (last === 1 && clock.actor === 0) break;
+    last = clock.actor;
+    const { view, move } = await ask("", keys[last]);
+    const choice = view.decision.choices[0].id;
+    await ask("/move", keys[last], { move, choice });
+  }
+  const then = Date.now();
+  const title = await shown("the turn alert");
+  if (!/your turn|needs your answer/.test(title))
+    failures.push(`the turn alert said: ${title}`);
+  console.log(
+    `  alerts: a test after ${wait} s, and "${title}" ${Math.round((Date.now() - then) / 1000)} s after the move`,
+  );
+}
+
 let code = 0;
 try {
   console.log(await start());
@@ -422,6 +531,8 @@ try {
   for (const name of ["laptop", "phone"]) await localGame(name, true);
   await onlineTable();
   await friends();
+  for (let i = 0; i < Number(ALERTS ?? 0); i++)
+    await alerts().catch((error) => failures.push(error.message));
 } catch (error) {
   failures.push(error.message);
   await shot("crash").catch(() => {});

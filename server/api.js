@@ -8,9 +8,11 @@
 //   GET  /api/rooms/:id             the table as your seat sees it
 //   GET  /api/rooms/:id/wait?since= the same, once it differs from that stamp
 //   GET  /api/rooms/:id/replay      the public position after every move
+//   POST /api/rooms/:id/test-alert  sends an alert to one browser { endpoint }
 //   POST /api/rooms/:id/:action     see ACTIONS in rooms.js
+//   GET  /api/alerts                the key a browser needs to receive alerts
 //
-// All but the first four need the seat's key: `Authorization: Bearer <key>`.
+// All under a table but the first four need the seat's key: `Authorization: Bearer <key>`.
 import { RuleError } from "../game/engine.js";
 import { Refusal, openRooms } from "./rooms.js";
 
@@ -46,14 +48,15 @@ export function openApi(store, { limits = LIMITS, ...settings } = {}) {
     if (more !== undefined) throw new Refusal(404, "Not found.");
     if (method === "GET") {
       if (where === "health" && !id) return { ok: true, game: "pax-pamir" };
+      if (where === "alerts" && !id) return { key: await rooms.alertKey() };
       if (where !== "rooms" || !id) throw new Refusal(404, "Not found.");
       if (!action) return rooms.look(id, key);
       if (action === "replay") return rooms.replay(id, key);
       if (action === "wait")
         return (
-          (await rooms.wait(id, key, query.get("since"), signal)) ?? {
-            same: true,
-          }
+          (await rooms.wait(id, key, query.get("since"), signal, {
+            hidden: query.has("hidden"),
+          })) ?? { same: true }
         );
       throw new Refusal(404, "Not found.");
     }
@@ -69,6 +72,10 @@ export function openApi(store, { limits = LIMITS, ...settings } = {}) {
     }
     if (["join", "door", "ask"].includes(action))
       return rooms[action](id, input);
+    if (action === "test-alert") {
+      limit(visitor, "create");
+      return rooms.testAlert(id, key, input);
+    }
     return rooms.act(id, key, action, input);
   }
 

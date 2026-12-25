@@ -16,6 +16,7 @@ const TABLES = `
     seat INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS server (
     id INTEGER PRIMARY KEY CHECK (id = 1), awake INTEGER NOT NULL);
+  CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS chat_by_room ON chat (room, id);
   CREATE INDEX IF NOT EXISTS rooms_by_status ON rooms (status);`;
 
@@ -83,6 +84,11 @@ export function createStore(db, { cached = 200 } = {}) {
     awake: () => db.all("SELECT awake FROM server")[0]?.awake ?? null,
     stayAwake: (now) =>
       db.run("INSERT OR REPLACE INTO server VALUES (1, ?)", now),
+    /** Things the server keeps for itself, by name. */
+    recall: (name) =>
+      db.all("SELECT value FROM kept WHERE name = ?", name)[0]?.value ?? null,
+    keep: (name, value) =>
+      db.run("INSERT OR REPLACE INTO kept VALUES (?, ?)", name, value),
     say: (id, seat, text) =>
       db.run(
         "INSERT INTO chat (room, seat, text, at) VALUES (?, ?, ?, ?)",
