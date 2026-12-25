@@ -36,6 +36,12 @@
     """
 
   func startCheck(_ app: App) {
+    setvbuf(stdout, nil, _IONBF, 0)
+    // The host stops by itself when the app is gone.
+    DispatchQueue.global().asyncAfter(deadline: .now() + 180) {
+      print("FAILED: it took more than 3 minutes")
+      exit(1)
+    }
     let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp")
     func end(_ words: String, _ code: Int32) -> Never {
       print(words)
@@ -67,7 +73,9 @@
         app.window.styleMask = .borderless
         app.window.setFrame(NSRect(x: 100, y: 80, width: 1440, height: 900), display: true)
         try await Task.sleep(nanoseconds: 1_000_000_000)
+        print("visible: \(app.window.occlusionState.contains(.visible)), screen: \(NSScreen.main?.frame ?? .zero)")
         try await shot("start")
+        print("first picture taken")
         for step in ["table", "game"] {
           let found = try await app.web.callAsyncJavaScript(
             steps, arguments: ["step": step], contentWorld: .page)
