@@ -626,3 +626,50 @@ test("a table can take the lesson together, then play", async () => {
   assert.equal(game.view.players.length, 3);
   stop.abort();
 });
+
+test("only the host's own yes gives away the host's seat while they are here", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "start");
+  const stop = new AbortController();
+  const follow = async (p, signal) => {
+    let since = "";
+    while (!signal.aborted)
+      ({ stamp: since } = await fetch(
+        `${base}/api/rooms/${t.id}/wait?since=${since}`,
+        { headers: { authorization: `Bearer ${t.keys[p]}` }, signal },
+      ).then((x) => x.json()));
+  };
+  const here = follow(0, stop.signal).catch(() => {});
+  await until(
+    () => t.look(1),
+    (x) => x.seats[0].here,
+  );
+  const body = { invite: t.invite, seat: 0, key: "k".repeat(32) };
+  assert.equal((await call(`rooms/${t.id}/ask`, { body })).answer, "wait");
+  assert.deepEqual((await t.look(1)).asks, []);
+  const [who] = (await t.look(0)).asks;
+  assert.equal((await t.act(1, "admit", { ask: who.id, yes: true })).code, 403);
+  assert.equal((await t.look(0)).code, 200);
+  stop.abort();
+  await here;
+});
+
+test("a seat is a number and nothing else", async () => {
+  const t = await table("Ana", "Ben");
+  await t.act(0, "start");
+  for (const seat of [
+    "__proto__",
+    "constructor",
+    "length",
+    "1",
+    [1],
+    1.5,
+    {},
+  ]) {
+    assert.equal((await t.act(0, "auto", { seat, on: true })).code, 409);
+    assert.equal((await t.act(0, "relink", { seat })).code, 409);
+    const body = { invite: t.invite, seat, key: "k".repeat(32) };
+    assert.equal((await call(`rooms/${t.id}/ask`, { body })).code, 409);
+  }
+  assert.deepEqual(Object.keys(Array.prototype), []);
+});

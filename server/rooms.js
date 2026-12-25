@@ -79,6 +79,9 @@ function cleanName(name, seats = []) {
     throw new Refusal(409, "Somebody at this table already has that name.");
   return text;
 }
+/** The seat with a number that came from a browser, if there is one. */
+const seatAt = (room, seat) =>
+  Number.isInteger(seat) ? room.seats[seat] : undefined;
 function cleanOptions(input = {}) {
   const options = { ...DEFAULT_OPTIONS };
   for (const key of ["openHands", "claimTaxesEmptyCourts"])
@@ -195,9 +198,11 @@ export function openRooms(
       ? 0
       : Math.min(...here);
   }
-  /** Who may let somebody into a seat. */
+  /** Who may let somebody into a seat. The host's own needs the host's yes. */
   const maySeat = (room, p, seat) =>
-    p === hostOf(room) || p === seat || seat === 0;
+    p === hostOf(room) ||
+    p === seat ||
+    (seat === 0 && !seatsHere(room).includes(0));
 
   /** Everything seat `p` is shown. */
   function look(room, p) {
@@ -672,7 +677,7 @@ export function openRooms(
       onlyHost(room, p);
       onlyLobby(room);
       if (
-        !room.seats[seat]?.bot ||
+        !seatAt(room, seat)?.bot ||
         room.seats[seat].level === "wakhan" ||
         !LEVELS.includes(level)
       )
@@ -753,7 +758,7 @@ export function openRooms(
      */
     relink(room, p, { seat }) {
       onlyHost(room, p);
-      if (!seat || !room.seats[seat] || room.seats[seat].bot || !room.session)
+      if (!seat || (seatAt(room, seat)?.bot ?? true) || !room.session)
         throw new Refusal(409, "There is nobody to replace in that seat.");
       const key = token(24);
       const next = change(room, (r) => {
@@ -806,11 +811,7 @@ export function openRooms(
     /** Lets the computer play a person's seat, or gives the seat back. */
     auto(room, p, { seat, on }) {
       if (seat !== p) onlyHost(room, p);
-      if (
-        room.status !== "playing" ||
-        !room.seats[seat] ||
-        room.seats[seat].bot
-      )
+      if (room.status !== "playing" || (seatAt(room, seat)?.bot ?? true))
         throw new Refusal(409, "There is nobody to replace in that seat.");
       return change(room, (r) => {
         r.seats[seat].auto = on === true;
@@ -923,7 +924,7 @@ export function openRooms(
       const room = invited(id, invite);
       const keyHash = hash(keyFrom(wanted));
       if (seatOf(room, keyHash) >= 0) return { answer: "in" };
-      if (!room.seats[seat] || room.seats[seat].bot)
+      if (seatAt(room, seat)?.bot ?? true)
         throw new Refusal(409, "Nobody can be let into that seat.");
       if (!doors.has(id)) doors.set(id, new Map());
       const door = doors.get(id);
