@@ -16,6 +16,28 @@ jobs:
         with:
           node-version: 22
       - run: npm test
+  # Hosting from a Windows computer, both ways: a page and a new table.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: |
+          try() {
+            curl -sSf --retry 20 --retry-connrefused --retry-delay 1 -o page.html "$1/web/"
+            grep -q "<title>Pax Pamir</title>" page.html
+            curl -sSf -d '{"name":"Ana"}' "$1/api/rooms" | grep -q '"key"'
+          }
+          PORT=3001 DATA_DIR="$RUNNER_TEMP/one" npm start &
+          try http://localhost:3001
+          PORT=3002 DATA_DIR="$RUNNER_TEMP/two" node scripts/play.js --home &
+          try http://localhost:3002
   # The always-on version, on Cloudflare's local runtime.
   cloud:
     runs-on: ubuntu-latest
