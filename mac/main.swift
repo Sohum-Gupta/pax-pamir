@@ -70,8 +70,11 @@ final class Host {
   }
 
   private static func log() -> FileHandle {
-    let file = support.appendingPathComponent("app.log")
-    try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+    // Beside the saved tables, which are elsewhere during a check.
+    let folder =
+      ProcessInfo.processInfo.environment["DATA_DIR"].map { URL(fileURLWithPath: $0) } ?? support
+    let file = folder.appendingPathComponent("app.log")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     FileManager.default.createFile(atPath: file.path, contents: nil)
     return FileHandle(forWritingAtPath: file.path) ?? .nullDevice
   }
@@ -87,6 +90,7 @@ final class App: NSObject, NSApplicationDelegate {
   private var fromBrowser: String?
   private var lastWords = ""
   private var titleWatch: NSKeyValueObservation?
+  private var staysAwake: NSObjectProtocol?
 
   private let status = NSTextField(wrappingLabelWithString: "")
   private let retry = NSButton(title: "Try Again", target: nil, action: #selector(startHost))
@@ -98,6 +102,9 @@ final class App: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = menus()
     makeWindow()
     startHost()
+    // Behind other windows macOS slows an app down, and "your turn" comes late.
+    staysAwake = ProcessInfo.processInfo.beginActivity(
+      options: .userInitiatedAllowingIdleSystemSleep, reason: "A game is being hosted")
     NSApp.activate(ignoringOtherApps: true)
   }
 
@@ -207,10 +214,10 @@ final class App: NSObject, NSApplicationDelegate {
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 380, height: 24))
     field.placeholderString = "https://"
     let copied = NSPasteboard.general.string(forType: .string) ?? ""
-    if tableLink(copied) != nil { field.stringValue = copied }
+    if tableLink(copied)?.fragment != nil { field.stringValue = copied }
     let alert = NSAlert()
     alert.messageText = "Join a friend's table"
-    alert.informativeText = "Paste the link they sent you."
+    alert.informativeText = "Paste the link they sent you, or the address of a server that is always on."
     alert.accessoryView = field
     alert.addButton(withTitle: "Join")
     alert.addButton(withTitle: "Cancel")
@@ -218,7 +225,7 @@ final class App: NSObject, NSApplicationDelegate {
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     guard let link = tableLink(field.stringValue) else {
       return tell(
-        "That is not an invitation link", "It should look like https://...#join=... or #seat=...")
+        "That link does not work here", "It should start with https:// and be copied in full.")
     }
     visiting = link
     window.subtitle = "At \(link.host ?? "a friend's table")"
@@ -229,13 +236,13 @@ final class App: NSObject, NSApplicationDelegate {
     web.load(URLRequest(url: link))
   }
 
-  private func tableLink(_ text: String) -> URL? {
+  func tableLink(_ text: String) -> URL? {
     guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
-      ["https", "http"].contains(url.scheme), url.host != nil,
-      let place = url.fragment,
-      ["join=", "seat=", "table="].contains(where: place.hasPrefix)
+      ["https", "http"].contains(url.scheme), url.host != nil
     else { return nil }
-    return url
+    // Without a table it can only be the start page of a server.
+    guard let place = url.fragment else { return url.scheme == "https" ? url : nil }
+    return ["join=", "seat=", "table="].contains(where: place.hasPrefix) ? url : nil
   }
 
   @objc func bringTables() { host?.send("browser") }
@@ -285,7 +292,8 @@ final class App: NSObject, NSApplicationDelegate {
     web.underPageBackgroundColor = tileBlue
     web.allowsMagnification = true
 
-    let icon = NSImageView(image: NSApp.applicationIconImage)
+    // Straight from the app: asking macOS for it can hold everything up.
+    let icon = NSImageView(image: Bundle.main.image(forResource: "icon") ?? NSImage())
     icon.widthAnchor.constraint(equalToConstant: 160).isActive = true
     icon.heightAnchor.constraint(equalToConstant: 160).isActive = true
     icon.imageScaling = .scaleProportionallyUpOrDown

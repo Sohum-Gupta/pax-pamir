@@ -36,6 +36,17 @@
     """
 
   func startCheck(_ app: App) {
+    setvbuf(stdout, nil, _IONBF, 0)
+    // The host stops by itself when the app is gone.
+    DispatchQueue.global().asyncAfter(deadline: .now() + 120) {
+      print("FAILED: it took more than 2 minutes. This is what it was doing:")
+      let sample = Process()
+      sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+      sample.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "1", "-mayDie"]
+      try? sample.run()
+      sample.waitUntilExit()
+      exit(1)
+    }
     let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp")
     func end(_ words: String, _ code: Int32) -> Never {
       print(words)
@@ -48,19 +59,30 @@
       try bits.representation(using: .png, properties: [:])!
         .write(to: folder.appendingPathComponent("\(name).png"))
     }
+    print("starting")
     Task { @MainActor in
+      print("running")
       do {
         let start = Date()
         while app.web == nil || app.web.isHidden {
           if Date().timeIntervalSince(start) > 90 { end("FAILED: the page never opened", 1) }
           try await Task.sleep(nanoseconds: 100_000_000)
         }
+        for (text, good) in [
+          ("https://a.example/web/#join=x.y", true), ("http://10.0.0.5:3000/web/#seat=x.y", true),
+          ("https://a.example", true), ("http://a.example", false),
+          ("https://a.example/#other", false), ("hello", false),
+        ] where (app.tableLink(text) != nil) != good {
+          end("FAILED: the app takes the wrong links, such as \(text)", 1)
+        }
         print("open after \(Date().timeIntervalSince(start)) s")
         // Without a title bar, a tiling window manager leaves its size alone.
         app.window.styleMask = .borderless
         app.window.setFrame(NSRect(x: 100, y: 80, width: 1440, height: 900), display: true)
         try await Task.sleep(nanoseconds: 1_000_000_000)
+        print("visible: \(app.window.occlusionState.contains(.visible)), screen: \(NSScreen.main?.frame ?? .zero)")
         try await shot("start")
+        print("first picture taken")
         for step in ["table", "game"] {
           let found = try await app.web.callAsyncJavaScript(
             steps, arguments: ["step": step], contentWorld: .page)
