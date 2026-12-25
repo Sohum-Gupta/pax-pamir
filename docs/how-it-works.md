@@ -182,7 +182,7 @@ npm run duel -- hard medium 60 3 # how often one computer player beats others
 npm run train                    # let the hard computer player practise again
 ```
 
-`npm test` needs nothing but Node.js. The browser tests need that browser and its
+`npm test` needs nothing but Node.js, but two of its tests need a Mac or Linux. The browser tests need that browser and its
 driver (such as `chromedriver`), and the Cloudflare ones download Cloudflare's
 tool. [card-tests.md](card-tests.md) lists what each card's test covers.
 
