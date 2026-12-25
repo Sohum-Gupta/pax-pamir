@@ -1362,6 +1362,66 @@ i {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Wakhan's card: a line on her panel, and the sheet behind it */
+.orders {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.orders span {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 18px;
+  background: #0000001a;
+}
+.orders:hover span {
+  background: #0003;
+}
+.orders .on {
+  flex-shrink: 0;
+  background: var(--c);
+  color: #fff;
+}
+.plan .on {
+  font-weight: 700;
+}
+.reads {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 14px;
+}
+.reads dt {
+  font-weight: 700;
+}
+.reads dd {
+  margin: 0;
+}
+.reads dd span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-right: 12px;
+}
+.reads img {
+  height: 18px;
+}
+.reads .on {
+  font-weight: 700;
+}
+.reads .gone {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+.reads small {
+  display: block;
+  color: var(--soft);
+}
 .strip {
   display: none;
 }

@@ -221,6 +221,45 @@ test("computer seats and stand-ins finish a game by themselves", async () => {
   );
 });
 
+test("Wakhan takes a seat, plays by herself and leaves room for one more", async () => {
+  const t = await table("Ana");
+  assert.equal((await t.act(0, "wakhan")).code, 200);
+  assert.equal((await t.act(0, "wakhan")).code, 409, "only one Wakhan");
+  const lobby = await t.look(0);
+  assert.deepEqual(
+    lobby.seats.map((x) => [x.name, x.bot, x.level]),
+    [
+      ["Ana", false, undefined],
+      ["Wakhan", true, "wakhan"],
+    ],
+  );
+  const level = { seat: 1, level: "easy" };
+  assert.equal((await t.act(0, "level", level)).code, 400);
+  assert.equal((await t.act(0, "bot")).code, 200);
+  assert.equal((await t.act(0, "bot")).code, 409, "three seats at most");
+  const late = { name: "Cy", invite: t.invite };
+  assert.equal(
+    (await call(`rooms/${t.id}/join`, { body: late })).code,
+    409,
+    "nor can a friend sit down",
+  );
+  const now = await t.act(0, "start");
+  assert.equal(now.view.wakhan.seat, 1);
+  assert.ok(!("wakhan" in now.options));
+  await t.act(0, "auto", { seat: 0, on: true });
+  const end = await until(
+    () => t.look(0),
+    (x) => x.status === "over",
+  );
+  assert.ok(end.view.log.some((l) => l.wakhan));
+
+  const full = await table("Ana", "Ben", "Cy");
+  assert.equal((await full.act(0, "wakhan")).code, 409);
+  assert.equal((await full.act(1, "wakhan")).code, 403);
+  const named = await table("Ana", "wakhan");
+  assert.equal((await named.act(0, "wakhan")).code, 409);
+});
+
 test("the computer plays on when time runs out, but not for time the server was off", async () => {
   const t = await table("Ana", "Ben");
   const config = { turn: 60 };

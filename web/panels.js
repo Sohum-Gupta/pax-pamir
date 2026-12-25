@@ -1,4 +1,5 @@
 // Everything around the map, as HTML strings built from one seat's view.
+import { WAKHAN_ACTIONS, WAKHAN_CARDS } from "../data/wakhan.js";
 import { CARDS, COALITIONS, COLUMNS, title } from "../game/data.js";
 import { CROPS } from "./crops.js";
 
@@ -85,6 +86,60 @@ const tag = (x) =>
   !x || x.bot || (x.here && !x.auto)
     ? ""
     : `<i class="tag">${x.auto ? "computer" : "away"}</i>`;
+
+/** Wakhan's instructions in a word or two, for the small space on her panel. */
+const ORDERS = {
+  radicalize: "Buy a card",
+  "battle-most-spies": "Battle spies",
+  "military-if-favored": "Buy military",
+  "economic-if-political-favored": "Buy economic",
+  "best-political": "Buy political",
+  "best-intelligence": "Buy intelligence",
+  "any-intelligence": "Buy intelligence",
+  "most-rupees-if-poor": "Buy for money",
+  "gain-control": "Buy for control",
+  "most-blocks": "Buy blocks",
+  "most-cylinders-if-no-dominance": "Buy spies, tribes",
+  "patriot-if-dominance": "Buy a patriot",
+  "mover-if-none": "Buy a mover",
+  "political-if-court-full": "Buy political",
+  "intelligence-if-fewer-spies": "Buy intelligence",
+};
+const isWakhan = (view, p) => view.wakhan?.seat === p;
+const ordersHTML = ({ card, line }) =>
+  card
+    ? `<button class="orders" data-do="wakhan" title="See Wakhan's card">${WAKHAN_CARDS[card - 1].actions.map((a, i) => `<span class="${i === line ? "on" : ""}">${ORDERS[a] ?? WAKHAN_ACTIONS[a]}</span>`).join("")}</button>`
+    : "";
+/** Whose blocks she uses now, with the reason in the tooltip. */
+const leaning = ({ loyalty }) =>
+  loyalty
+    ? `<img src="art/pieces/${EMBLEM[loyalty]}.svg" alt="Leans to ${title(loyalty)}" title="Uses ${title(loyalty)} armies and roads on this card, and is loyal to all three coalitions">`
+    : "";
+
+/** The card that steers Wakhan, and how to read it. */
+export function wakhanHTML(view) {
+  const { card, line, arrows, loyalty, influence } = view.wakhan;
+  if (!card) return "<h2>Wakhan</h2><p>She draws her first card soon.</p>";
+  const { actions, loyalties, regions } = WAKHAN_CARDS[card - 1];
+  const taken = view.players.map((pl) => pl.loyalty);
+  return `<h2>Wakhan's card</h2><p>She draws a new card every turn and has no choices of her own. From the top down, she takes the first two actions that are possible, and starts over at the end of the list.</p>
+    <ol class="plan">${actions.map((a, i) => `<li class="${i === line ? "on" : ""}">${WAKHAN_ACTIONS[a]}${i === line ? " <b>(next)</b>" : ""}</li>`).join("")}</ol>
+    <dl class="reads">
+    <dt>Armies and roads</dt><dd>${loyalties.map((c) => `<span class="${c === loyalty ? "on" : taken.includes(c) ? "gone" : ""}"><img src="art/pieces/${EMBLEM[c]}.svg" alt="">${title(c)}</span>`).join("")}<small>The first coalition that no other player serves.</small></dd>
+    <dt>Regions</dt><dd>${regions.map((r, i) => `<span>${i + 1}. ${title(r)}</span>`).join("")}<small>When she can choose between places, the first one counts.</small></dd>
+    <dt>Arrows</dt><dd><span>${arrows.row ? "Lower" : "Upper"} row, ${arrows.column} ${arrows.column === 1 ? "card" : "cards"} from the edge</span><small>What she buys unless told otherwise, or else the next card to its left.</small></dd>
+    <dt>Influence</dt><dd>${COALITIONS.map((c) => `<span><img src="art/pieces/${EMBLEM[c]}.svg" alt="">${title(c)} ${influence[c]}</span>`).join("")}<small>She scores with whichever coalition is dominant.</small></dd>
+    </dl>
+    ${WAKHAN_RULES}`;
+}
+const WAKHAN_RULES = `<details><summary>How Wakhan plays</summary><ul>
+  <li><b>Radicalize</b> means to buy a card and play it at once, as one action. If she cannot pay the bribe, the card is discarded. She keeps no hand.</li>
+  <li>She buys a Dominance Check whenever it would give her the most points.</li>
+  <li>After her two actions she uses every favored card in her court that can act, from the left.</li>
+  <li>She rules with her tribes and the largest army of any one coalition in the region.</li>
+  <li>Her armies move without roads, towards the tribes of other players.</li>
+  <li>She pays and takes bribes in full. There is no bargaining with her.</li></ul></details>`;
+
 export function rivalsHTML(view, ui) {
   const n = view.players.length;
   const seats = Array.from(
@@ -97,7 +152,7 @@ export function rivalsHTML(view, ui) {
       const key = `player:${p}`;
       return `<section class="rival${flag(key, ui)}${view.turn.p === p ? " turn" : ""}" data-key="${key}" data-player="${p}" style="--c:var(--${COLORS[p]})">
         <button class="who" data-do="court:${p}" aria-label="See ${esc(pl.name)}'s court">
-          <img class="own" src="art/pieces/cylinder_${COLORS[p]}.svg" alt="">${pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b>${tag(ui.seats?.[p])}</button>
+          <img class="own" src="art/pieces/cylinder_${COLORS[p]}.svg" alt="">${isWakhan(view, p) ? leaning(view.wakhan) : pl.loyalty ? `<img src="art/pieces/${EMBLEM[pl.loyalty]}.svg" alt="${title(pl.loyalty)}">` : ""}<b>${esc(pl.name)}</b>${tag(ui.seats?.[p])}</button>
         <span class="nums"><span title="Victory points"><b data-n="${p}:vp">${pl.vp}</b> VP</span><span title="Influence"><b data-n="${p}:influence">${pl.influence}</b> infl.</span><span title="Rupees" data-purse>${rupee}<b data-n="${p}:rupees">${pl.rupees}</b></span><span title="Cards in hand"><img class="back" src="art/back.webp" alt="cards in hand">${pl.handCount}</span></span>
         <span class="minis">${
           pl.court
@@ -106,7 +161,7 @@ export function rivalsHTML(view, ui) {
               return `<button class="mini${flag(`card:${card}`, ui)}" data-key="card:${card}" data-zoom="${card}" style="--s:var(--${c.suit})" aria-label="${esc(c.name)}"><span class="bar"><img src="art/pieces/suit_${c.suit}.svg" alt="${c.suit}">${c.rank}</span>${painting(card)}${spies(view, card)}</button>`;
             })
             .join("") || '<i class="none">No court cards yet</i>'
-        }</span><p class="did" title="${esc(lastTurn(view, p))}">${esc(lastTurn(view, p))}</p>
+        }</span>${isWakhan(view, p) ? ordersHTML(view.wakhan) : ""}<p class="did" title="${esc(lastTurn(view, p))}">${esc(lastTurn(view, p))}</p>
       </section>`;
     })
     .join("");
@@ -262,12 +317,13 @@ export function standing(view, region) {
   const count = (who) =>
     here.filter(([id]) => id.slice(0, id.lastIndexOf("-")) === who).length;
   const armies = Object.fromEntries(COALITIONS.map((c) => [c, count(c)]));
-  const forces = view.players.map((pl, p) => ({
-    ...pl,
-    p,
-    tribes: count(`p${p}`),
-    sum: count(`p${p}`) + (armies[pl.loyalty] ?? 0),
-  }));
+  // Wakhan rules with the largest army here, whichever coalition it serves.
+  const [largest] = [...COALITIONS].sort((a, b) => armies[b] - armies[a]);
+  const forces = view.players.map((pl, p) => {
+    const side = isWakhan(view, p) ? largest : pl.loyalty;
+    const tribes = count(`p${p}`);
+    return { ...pl, p, side, tribes, sum: tribes + (armies[side] ?? 0) };
+  });
   const most = Math.max(
     ...forces.filter((x) => x.p !== view.seat && x.tribes).map((x) => x.sum),
     ...Object.values(armies),
@@ -283,11 +339,11 @@ export function regionHTML(view, region) {
     .sort((a, b) => b.sum - a.sum)
     .map(
       (x) =>
-        `<li><img src="art/pieces/cylinder_${COLORS[x.p]}.svg" alt="">${x.p === view.seat ? "You" : esc(x.name)}: ${plural(x.tribes, "tribe")}${armies[x.loyalty] ? ` and ${armies[x.loyalty]} ${title(x.loyalty)} ${armies[x.loyalty] === 1 ? "army" : "armies"}` : ""}</li>`,
+        `<li><img src="art/pieces/cylinder_${COLORS[x.p]}.svg" alt="">${x.p === view.seat ? "You" : esc(x.name)}: ${plural(x.tribes, "tribe")}${armies[x.side] ? ` and ${armies[x.side]} ${title(x.side)} ${armies[x.side] === 1 ? "army" : "armies"}` : ""}</li>`,
     )
     .concat(
       COALITIONS.filter(
-        (c) => armies[c] && !forces.some((x) => x.tribes && x.loyalty === c),
+        (c) => armies[c] && !forces.some((x) => x.tribes && x.side === c),
       ).map(
         (c) =>
           `<li><img src="art/pieces/army_${c}.svg" alt="">${armies[c]} ${title(c)} ${armies[c] === 1 ? "army" : "armies"}</li>`,

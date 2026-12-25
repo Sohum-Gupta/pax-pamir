@@ -42,6 +42,7 @@ import {
   regionHTML,
   rivalsHTML,
   tool,
+  wakhanHTML,
 } from "./panels.js";
 import { coachSays, coaching, gotIt, setCoaching } from "./coach.js";
 import {
@@ -735,9 +736,11 @@ function courtSheet(p) {
   const pl = view.players[p];
   const ui = { targets: new Map(), focus: null };
   sheet(
-    `<h2>${esc(pl.name)}'s court</h2><p>${pl.loyalty ? `Loyal to the ${title(pl.loyalty)} coalition. ` : ""}${plural(pl.influence, "influence").replace("influences", "influence")}, ${plural(pl.rupees, "rupee")} (${pl.taxShelter} sheltered from tax), ${plural(pl.cylinders, "cylinder")} in play, ${plural(pl.prizes.length, "prize")}.</p><div class="row">${pl.court.map(({ card }) => cardHTML(view, card, ui)).join("") || "No court cards yet."}</div>`,
+    `<h2>${esc(pl.name)}'s court</h2><p>${view.wakhan?.seat === p ? "Loyal to all three coalitions. " : pl.loyalty ? `Loyal to the ${title(pl.loyalty)} coalition. ` : ""}${plural(pl.influence, "influence").replace("influences", "influence")}, ${plural(pl.rupees, "rupee")} (${pl.taxShelter} sheltered from tax), ${plural(pl.cylinders, "cylinder")} in play, ${plural(pl.prizes.length, "prize")}.</p><div class="row">${pl.court.map(({ card }) => cardHTML(view, card, ui)).join("") || "No court cards yet."}</div>`,
+    view.wakhan?.seat === p ? { extra: button("wakhan", "Her card") } : {},
   );
 }
+const wakhanSheet = () => sheet(wakhanHTML(view));
 const cardSheet = (id) =>
   sheet(
     `<div class="reading"><img class="big" src="${face(id)}" alt="${esc(CARDS[id].name)}"><div>${explain(id)}</div></div>`,
@@ -795,6 +798,7 @@ const KINDS = {
   easy: "Computer, easy",
   medium: "Computer, medium",
   hard: "Computer, hard",
+  wakhan: "Wakhan",
   none: "Empty",
 };
 const SEATS = [
@@ -895,10 +899,11 @@ function deviceScreen() {
     ${online ? "" : learnHTML()}
     ${saved ? `<div class="acts">${button("resume", "Continue your game", "go")}</div>` : ""}
     <form id="setup"><p>Two to five players share this device.</p>
+    <p class="small">Alone, or two of you? Give a seat to <b>Wakhan</b>, the automated opponent from the rulebook. She plays against one or two others.</p>
     ${lastSetup()
       .map(
         ([name, kind], i) =>
-          `<div class="seat"><i class="chip" style="--c:var(--${COLORS[i]})"></i><input id="name${i}" aria-label="Name of player ${i + 1}" maxlength="14" value="${esc(name)}"><select id="kind${i}" aria-label="Who plays seat ${i + 1}">${Object.entries(
+          `<div class="seat"><i class="chip" style="--c:var(--${COLORS[i]})"></i><input id="name${i}" aria-label="Name of player ${i + 1}" maxlength="14" value="${esc(kind === "wakhan" ? "Wakhan" : name)}" ${kind === "wakhan" ? "readonly" : ""}><select id="kind${i}" data-kind="${i}" aria-label="Who plays seat ${i + 1}">${Object.entries(
             KINDS,
           )
             .map(
@@ -909,7 +914,7 @@ function deviceScreen() {
       )
       .join("")}
     <details><summary>House rules</summary>${rulesHTML(DEFAULT_OPTIONS)}</details>
-    <p id="oops" role="alert"></p><div class="acts"><button class="btn ${saved ? "" : "go"}">Start a new game</button>${button("guide", "How to play")}${online ? button("home", "Back") : ""}</div></form>${CREDITS}`);
+    <p id="oops" role="alert"></p><div class="acts"><button class="btn ${saved ? "" : "go"}">Start a new game</button>${button("solo", "You against Wakhan")}${button("guide", "How to play")}${online ? button("home", "Back") : ""}</div></form>${CREDITS}`);
 }
 function begin() {
   const setup = SEATS.map(([fallback], i) => [
@@ -919,8 +924,17 @@ function begin() {
   const list = setup
     .map(([name, kind]) => ({ name, kind }))
     .filter((x) => x.kind !== "none");
-  if (list.length < 2 || !list.some((x) => x.kind === "person")) {
-    $("#oops").textContent = "Pick at least two players, one of them a person.";
+  const wakhans = list.filter((x) => x.kind === "wakhan").length;
+  const problem =
+    list.length < 2 || !list.some((x) => x.kind === "person")
+      ? "Pick at least two players, one of them a person."
+      : wakhans > 1
+        ? "There is only one Wakhan. Give the other seat to somebody else."
+        : wakhans && list.length > 3
+          ? "Wakhan plays against one or two others. Set the other seats to Empty."
+          : "";
+  if (problem) {
+    $("#oops").textContent = problem;
     return;
   }
   try {
@@ -939,13 +953,27 @@ function begin() {
     options,
   );
 }
+/** One person against Wakhan, without setting up every seat. */
+function solo() {
+  const options = chosenRules();
+  const name = $("#name0").value.trim() || SEATS[0][0];
+  leave();
+  deal(
+    [
+      { name, bot: false, level: "person" },
+      { name: "Wakhan", bot: true, level: "wakhan" },
+    ],
+    options,
+  );
+}
 /** Starts a game on this device. */
 function deal(list, options = {}) {
   seats = list;
+  const wakhan = seats.findIndex((x) => x.level === "wakhan");
   session = startSession(
     createGame(
       seats.map((x) => x.name),
-      options,
+      wakhan < 0 ? options : { ...options, wakhan },
     ),
   );
   tape = startTape(session.game);
@@ -1542,6 +1570,9 @@ const DO = {
     startScreen();
   },
   bot: () => send("bot"),
+  // In the lobby it adds her, and at the table it shows her card.
+  wakhan: () => (view ? wakhanSheet() : send("wakhan")),
+  solo,
   start: () => send("start"),
   deal: () => send("start"),
   learn: () => send("learn"),
@@ -1694,6 +1725,15 @@ document.addEventListener("input", (event) => {
   }
 });
 document.addEventListener("change", (event) => {
+  const { kind } = event.target.dataset;
+  if (kind) {
+    // Wakhan brings her own name.
+    const name = $(`#name${kind}`);
+    const hers = event.target.value === "wakhan";
+    if (hers) name.value = "Wakhan";
+    else if (name.readOnly) name.value = SEATS[kind][0];
+    name.readOnly = hers;
+  }
   if (event.target.name === "pace")
     $("#limits").innerHTML = timerFormHTML(
       room.clock.config,
@@ -1712,10 +1752,10 @@ document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-do], [data-key]");
   if (!el || el.disabled) return;
   const what = el.dataset.do;
-  if (what?.startsWith("court:")) {
-    const key = `player:${what.slice(6)}`;
-    if (current().mine && current().targets.has(key)) return pick(key);
-  }
+  // While rivals can be chosen, the buttons on their panels choose them too.
+  const rival = what && el.closest(".rival")?.dataset.key;
+  if (rival && current().mine && current().targets.has(rival))
+    return pick(rival);
   if (what) {
     if (!/^(choose|mute|cancel)/.test(what)) hear("tap");
     const cut = what.indexOf(":");

@@ -294,9 +294,10 @@ async function size([width, height]) {
   return run("return innerWidth + ' x ' + innerHeight");
 }
 
-async function localGame(name) {
+async function localGame(screen, wakhan = false) {
+  const name = wakhan ? `${screen}, Wakhan` : screen;
   await open(home);
-  const real = await size(SIZES[name]);
+  const real = await size(SIZES[screen]);
   await run("localStorage.clear()");
   await open(home);
   await until(
@@ -306,7 +307,7 @@ async function localGame(name) {
   await run(WATCH);
   await inspect(`${name} start`);
   await click("[data-do=local]");
-  await click("#setup .btn.go");
+  await click(wakhan ? "[data-do=solo]" : "#setup .btn.go");
   const { clicks, over } = await playOn(name);
   await inspect(`${name} end`);
   if (!over) failures.push(`${name}: the game did not end in ${clicks} clicks`);
@@ -418,6 +419,7 @@ try {
   console.log(await start());
   for (let i = 0; i < games; i++)
     for (const name of Object.keys(SIZES)) await localGame(name);
+  for (const name of ["laptop", "phone"]) await localGame(name, true);
   await onlineTable();
   await friends();
 } catch (error) {
