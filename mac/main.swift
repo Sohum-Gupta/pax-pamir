@@ -70,8 +70,11 @@ final class Host {
   }
 
   private static func log() -> FileHandle {
-    let file = support.appendingPathComponent("app.log")
-    try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+    // Beside the saved tables, which are elsewhere during a check.
+    let folder =
+      ProcessInfo.processInfo.environment["DATA_DIR"].map { URL(fileURLWithPath: $0) } ?? support
+    let file = folder.appendingPathComponent("app.log")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     FileManager.default.createFile(atPath: file.path, contents: nil)
     return FileHandle(forWritingAtPath: file.path) ?? .nullDevice
   }
@@ -229,7 +232,7 @@ final class App: NSObject, NSApplicationDelegate {
     web.load(URLRequest(url: link))
   }
 
-  private func tableLink(_ text: String) -> URL? {
+  func tableLink(_ text: String) -> URL? {
     guard let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
       ["https", "http"].contains(url.scheme), url.host != nil
     else { return nil }

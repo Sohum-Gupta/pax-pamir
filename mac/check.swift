@@ -55,6 +55,13 @@
           if Date().timeIntervalSince(start) > 90 { end("FAILED: the page never opened", 1) }
           try await Task.sleep(nanoseconds: 100_000_000)
         }
+        for (text, good) in [
+          ("https://a.example/web/#join=x.y", true), ("http://10.0.0.5:3000/web/#seat=x.y", true),
+          ("https://a.example", true), ("http://a.example", false),
+          ("https://a.example/#other", false), ("hello", false),
+        ] where (app.tableLink(text) != nil) != good {
+          end("FAILED: the app takes the wrong links, such as \(text)", 1)
+        }
         print("open after \(Date().timeIntervalSince(start)) s")
         // Without a title bar, a tiling window manager leaves its size alone.
         app.window.styleMask = .borderless
