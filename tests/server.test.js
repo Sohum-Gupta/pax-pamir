@@ -673,3 +673,11 @@ test("a seat is a number and nothing else", async () => {
   }
   assert.deepEqual(Object.keys(Array.prototype), []);
 });
+
+test("a clock or a phone that is missing is refused politely", async () => {
+  const t = await table("Ana", "Ben");
+  const body = { op: "set", config: null };
+  assert.ok((await t.act(0, "timer", body)).code < 500);
+  const phone = await t.act(0, "alerts", { on: true, phone: null });
+  assert.equal(phone.code, 400);
+});

@@ -2299,6 +2299,11 @@ summary {
     font-size: clamp(11px, (62cqw - 26px) / var(--long) / 0.64, 16.5px);
     letter-spacing: -0.2px;
   }
+  /* An event shows no symbols, so its name may take a second line. */
+  .stall.event .name {
+    display: -webkit-box;
+    white-space: normal;
+  }
 }
 
 /* Very big windows */
@@ -2398,6 +2403,17 @@ summary {
   .info .name.long {
     font-size: 11px;
     letter-spacing: -0.4px;
+  }
+}
+/* As on a 13-inch Mac: the longest names beside two stars need every pixel. */
+@container (min-width: 262px) and (max-width: 300px) and (max-height: 66px) {
+  .info {
+    padding: 2px 6px;
+    column-gap: 3px;
+  }
+  .info .name.long {
+    font-size: 10.8px;
+    letter-spacing: -0.55px;
   }
 }
 @container (min-width: 237px) and (min-height: 50px) and (max-height: 66px) {

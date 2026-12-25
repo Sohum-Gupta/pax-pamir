@@ -599,7 +599,7 @@ export function openRooms(
   // Each changes the clock and says what happened. None touches the game.
   const TIMER = {
     set(room, input) {
-      const config = validateTimer(input.config);
+      const config = validateTimer(input.config ?? {});
       if (!timed(config)) return TIMER.stop(room);
       const kept = room.clock?.config.bank && config.bank;
       setClock(room, config);
@@ -789,7 +789,7 @@ export function openRooms(
     },
     /** Turns alerts on or off for one browser of this player. */
     alerts(room, p, { on, phone }) {
-      const clean = cleanPhone(phone);
+      const clean = cleanPhone(phone ?? {});
       if (!clean)
         throw new Refusal(
           400,
