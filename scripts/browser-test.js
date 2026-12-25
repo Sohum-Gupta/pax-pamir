@@ -492,18 +492,6 @@ async function alerts() {
     }
     throw new Error(`Waited too long for ${what}`);
   };
-  // Firefox without a desktop around it refuses to show any notification.
-  const keeps = await on("POST", "/execute/async", {
-    script: `const done = arguments[0];
-      (async () => {
-        const x = await navigator.serviceWorker.getRegistration("/web/");
-        await x.showNotification("probe");
-        const list = await x.getNotifications();
-        for (const n of list) n.close();
-        return list.length > 0;
-      })().then(done, () => done(false));`,
-    args: [],
-  });
   await click('[data-do="alerts:try"]');
   const said = await until(
     "the server to send a test",
@@ -511,16 +499,12 @@ async function alerts() {
     60_000,
   );
   if (!said.startsWith("Sent")) throw new Error(`The test: ${said}`);
-  if (!keeps)
-    return console.log(
-      "  alerts: accepted for this browser, which cannot show any here",
-    );
   const from = Date.now();
   const first = await shown("the test alert");
   const wait = Math.round((Date.now() - from) / 1000);
   if (first !== "Alerts work") failures.push(`the test alert said: ${first}`);
   await ask("/start", mine, {});
-  await open(`${home}web/manifest.json`); // the game is closed now
+  await open(`${home}web/art/badge.png`); // the game is closed now
   const keys = [mine, key];
   for (let last = null; ;) {
     const { clock } = await ask("", mine);
