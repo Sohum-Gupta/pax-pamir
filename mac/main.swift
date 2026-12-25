@@ -288,7 +288,8 @@ final class App: NSObject, NSApplicationDelegate {
     web.underPageBackgroundColor = tileBlue
     web.allowsMagnification = true
 
-    let icon = NSImageView(image: NSApp.applicationIconImage)
+    // Straight from the app: asking macOS for it can hold everything up.
+    let icon = NSImageView(image: Bundle.main.image(forResource: "icon") ?? NSImage())
     icon.widthAnchor.constraint(equalToConstant: 160).isActive = true
     icon.heightAnchor.constraint(equalToConstant: 160).isActive = true
     icon.imageScaling = .scaleProportionallyUpOrDown
