@@ -68,6 +68,12 @@ const NEWS = [
       "Pick any coalition. Sharing one with another player means you build it up together and then compete for influence inside it. You can change sides later.",
   },
   {
+    id: "wakhan",
+    when: (v) => v.wakhan?.card && mainTurn(v),
+    say: () =>
+      "**Wakhan** follows a card, not a plan. Her panel lists what she tries each turn, and a tap on it explains the rest. She is loyal to all three coalitions, so she scores whichever one dominates. Keep her influence and her cylinders below yours.",
+  },
+  {
     id: "first-turn",
     when: (v) => mainTurn(v) && !me(v).court.length && !me(v).hand?.length,
     say: () =>

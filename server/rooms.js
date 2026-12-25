@@ -34,6 +34,10 @@ import {
 } from "./clock.js";
 
 const SEATS = 5;
+const WAKHAN = "Wakhan";
+const wakhanSeat = (seats) => seats.findIndex((x) => x.level === "wakhan");
+/** Wakhan, the automated opponent, plays against one or two others. */
+const capacity = (seats) => (wakhanSeat(seats) < 0 ? SEATS : 3);
 const BOT_NAMES = ["Maya", "Tom", "Leila", "Omar", "Zara"];
 const LONGEST_POLL = 10_000; // short, so that a dead line is soon noticed
 const ASK_LASTS = 10_000; // somebody at the door asks again every few seconds
@@ -512,7 +516,7 @@ export function openRooms(
     bot(room, p) {
       onlyHost(room, p);
       onlyLobby(room);
-      if (room.seats.length >= SEATS)
+      if (room.seats.length >= capacity(room.seats))
         throw new Refusal(409, "The table is full.");
       const taken = room.seats.map((x) => x.name.toLowerCase());
       const name = BOT_NAMES.find((x) => !taken.includes(x.toLowerCase()));
@@ -520,11 +524,27 @@ export function openRooms(
         r.seats.push({ name, bot: true, level: "hard", key: null });
       });
     },
+    wakhan(room, p) {
+      onlyHost(room, p);
+      onlyLobby(room);
+      if (wakhanSeat(room.seats) >= 0)
+        throw new Refusal(409, "Wakhan is already at this table.");
+      if (room.seats.length > 2)
+        throw new Refusal(409, "Wakhan plays against one or two others.");
+      cleanName(WAKHAN, room.seats);
+      return change(room, (r) => {
+        r.seats.push({ name: WAKHAN, bot: true, level: "wakhan", key: null });
+      });
+    },
     /** How well a computer seat plays. */
     level(room, p, { seat, level }) {
       onlyHost(room, p);
       onlyLobby(room);
-      if (!room.seats[seat]?.bot || !LEVELS.includes(level))
+      if (
+        !room.seats[seat]?.bot ||
+        room.seats[seat].level === "wakhan" ||
+        !LEVELS.includes(level)
+      )
         throw new Refusal(400, "The computer has no such level.");
       return change(room, (r) => {
         r.seats[seat].level = level;
@@ -575,7 +595,9 @@ export function openRooms(
       return change(room, (r) => {
         const names = r.seats.map((x) => x.name);
         const seed = randomBytes(4).readUInt32LE();
-        r.session = startSession(createGame(names, r.options, seed));
+        const wakhan = wakhanSeat(r.seats);
+        const options = { ...r.options, ...(wakhan >= 0 && { wakhan }) };
+        r.session = startSession(createGame(names, options, seed));
         r.status = "playing";
         r.lesson = null;
         r.clock = newClock(r.timer, names.length);
@@ -709,7 +731,7 @@ export function openRooms(
       if (mine >= 0) return { key, room: look(room, mine) };
       if (!["lobby", "lesson"].includes(room.status))
         throw new Refusal(409, "This game has already started.");
-      if (room.seats.length >= SEATS)
+      if (room.seats.length >= capacity(room.seats))
         throw new Refusal(409, "The table is full.");
       const seat = {
         name: cleanName(name, room.seats),
@@ -728,7 +750,7 @@ export function openRooms(
       return {
         open:
           ["lobby", "lesson"].includes(room.status) &&
-          room.seats.length < SEATS,
+          room.seats.length < capacity(room.seats),
         status: room.status,
         seats: room.seats.map((x, p) => ({
           name: x.name,

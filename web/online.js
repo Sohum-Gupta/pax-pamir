@@ -23,6 +23,8 @@ export const rulesHTML = (options) =>
 const isOn = (options, key) =>
   key === "spyTrack" ? options.spyTrack === "online" : options[key];
 
+const kind = ({ level }) =>
+  level === "wakhan" ? "Automated opponent" : `Computer, ${level}`;
 const levelHTML = (level, p) =>
   `<select id="level-${p}" data-level="${p}" aria-label="How well this computer plays">${[
     "easy",
@@ -40,7 +42,7 @@ export function lobbyHTML(room, link) {
   const rows = seats
     .map((x, p) => {
       const note = x.bot
-        ? `Computer, ${x.level}`
+        ? kind(x)
         : p === 0
           ? "Host"
           : x.here
@@ -50,17 +52,19 @@ export function lobbyHTML(room, link) {
         p && (host || p === me)
           ? btn(`remove:${p}`, p === me ? "Leave" : "Remove")
           : "";
-      return `<div class="seat">${chip(p)}<b>${esc(x.name)}${p === me ? " (you)" : ""}</b>${x.bot && host ? levelHTML(x.level, p) : `<span class="note">${note}</span>`}${out}</div>`;
+      return `<div class="seat">${chip(p)}<b>${esc(x.name)}${p === me ? " (you)" : ""}</b>${x.bot && host && x.level !== "wakhan" ? levelHTML(x.level, p) : `<span class="note">${note}</span>`}${out}</div>`;
     })
     .join("");
-  const open = 5 - seats.length;
+  const wakhan = seats.some((x) => x.level === "wakhan");
+  const open = (wakhan ? 3 : 5) - seats.length;
   const rules = OPTIONS.filter(([key]) => isOn(room.options, key)).map(
     ([, label]) => label,
   );
   return `<h1>Your table</h1>
     ${link && room.opening ? `<p role="status">Getting an address your friends can reach. The invitation link appears here in a moment.</p>` : link ? `<p>Send this link to your friends. Anybody who has it can take a seat.${room.address?.startsWith("http:") ? " It works only on your own Wi-Fi for now." : ""}</p><div class="seat"><input id="link" readonly aria-label="Invitation link" value="${esc(link)}">${btn("copy:link", "Copy", "go")}${navigator.share ? btn("share", "Share") : ""}</div>` : ""}
     <h2>Players</h2>${rows}
-    ${open ? `<div class="seat open"><span>${open} more ${open === 1 ? "seat" : "seats"} open</span>${host ? btn("bot", "Add a computer") : ""}</div>` : ""}
+    ${open ? `<div class="seat open"><span>${open} more ${open === 1 ? "seat" : "seats"} open</span>${host ? btn("bot", "Add a computer") + (wakhan || seats.length > 2 ? "" : btn("wakhan", "Add Wakhan")) : ""}</div>` : ""}
+    ${wakhan || (host && seats.length < 3) ? `<p class="small">Wakhan is the automated opponent from the rulebook. She plays against one or two others, and takes the first turn.</p>` : ""}
     <h2>Rules</h2>
     ${
       host
@@ -303,7 +307,9 @@ export function playersHTML(room, link) {
   return `<h2>Players</h2><p>${playing ? "If somebody has to go, the computer can play for them until they are back." : "The lesson goes on without anybody who is away."}${playing && room.host ? " A new link lets a player back into their seat from any browser, and replaces their old one." : ""}</p><table>${room.seats
     .map((x, p) => {
       const state = x.bot
-        ? "Computer"
+        ? x.level === "wakhan"
+          ? kind(x)
+          : "Computer"
         : x.auto
           ? "The computer is playing"
           : x.here
