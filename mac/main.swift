@@ -218,7 +218,7 @@ final class App: NSObject, NSApplicationDelegate {
     guard alert.runModal() == .alertFirstButtonReturn else { return }
     guard let link = tableLink(field.stringValue) else {
       return tell(
-        "That is not an invitation link", "It should look like https://...#join=... or #seat=...")
+        "That link does not work here", "It should start with https:// and be copied in full.")
     }
     visiting = link
     window.subtitle = "At \(link.host ?? "a friend's table")"
