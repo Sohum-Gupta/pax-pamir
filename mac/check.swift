@@ -38,8 +38,13 @@
   func startCheck(_ app: App) {
     setvbuf(stdout, nil, _IONBF, 0)
     // The host stops by itself when the app is gone.
-    DispatchQueue.global().asyncAfter(deadline: .now() + 180) {
-      print("FAILED: it took more than 3 minutes")
+    DispatchQueue.global().asyncAfter(deadline: .now() + 120) {
+      print("FAILED: it took more than 2 minutes. This is what it was doing:")
+      let sample = Process()
+      sample.executableURL = URL(fileURLWithPath: "/usr/bin/sample")
+      sample.arguments = ["\(ProcessInfo.processInfo.processIdentifier)", "1", "-mayDie"]
+      try? sample.run()
+      sample.waitUntilExit()
       exit(1)
     }
     let folder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["SHOTS"] ?? "/tmp")
@@ -54,7 +59,9 @@
       try bits.representation(using: .png, properties: [:])!
         .write(to: folder.appendingPathComponent("\(name).png"))
     }
+    print("starting")
     Task { @MainActor in
+      print("running")
       do {
         let start = Date()
         while app.web == nil || app.web.isHidden {
