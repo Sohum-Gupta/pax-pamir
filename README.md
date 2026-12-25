@@ -6,6 +6,12 @@ by Cole Wehrle about Afghanistan in the 1820s. Three coalitions, Afghan, British
 Russian, fight over the country, and you back whichever suits you, for as long as it
 suits you.
 
+### [Play now in your browser](https://sohum-gupta.github.io/pax-pamir/)
+
+Nothing to install and no account. That version is for one device: learn the
+game, play against the computer, or pass the screen around. To play with friends
+on their own devices, [host a table](#host-a-table).
+
 ![The table in the middle of a game: the map, the market of cards, two rivals along the top, and your own court and hand at the bottom](docs/images/table.webp)
 
 - **Two to five players**, on their own devices, on one shared device, or against
@@ -19,7 +25,7 @@ suits you.
 
 ![The first step of the lesson, which explains the game on the real table](docs/images/lesson.webp)
 
-## Play
+## Host a table
 
 You need [Node.js](https://nodejs.org/) 22.13 or newer, and nothing else:
 
